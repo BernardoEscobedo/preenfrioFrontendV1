@@ -499,10 +499,13 @@ export default function DetalleDespacho({ idDespacho, onVolver, onCambio, mostra
                             </button>
                         )}
                     </section>
+                    <section className="panel acciones-doc">
+    <BotonPackingList idDespacho={despacho.id_despacho} onError={(m) => mostrar("error", m)} />
+</section>
 
                     {(puedeCerrar || esAdmin) && (
                         <section className="panel acciones-doc">
-                            <BotonPackingList idDespacho={despacho.id_despacho} onError={(m) => mostrar("error", m)} />
+                            
                             {puedeCerrar && (
                                 <>
                                     <button
