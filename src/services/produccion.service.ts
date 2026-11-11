@@ -13,6 +13,7 @@ import type {
 // PRODUCCIÓN · endpoints
 // ============================================================================
 //   GET   /produccion?semana=41                          plan (operativo+)
+//   PATCH /produccion/:id/camara      { id_camara }      cambiar preenfrío (supervisor+)
 //   GET   /produccion-importacion/catalogos              combos de corrección
 //   POST  /produccion-importacion/vista-previa           evalúa sin guardar
 //   POST  /produccion-importacion/confirmar              guarda ✅ y ⚠️
@@ -86,6 +87,14 @@ export const getCamaras = async (): Promise<CamaraPreenfrio[]> => {
 export const asignarCamara = async (ids: number[], id_camara: number) => {
     const { data } = await api.patch<{ mensaje: string; avisos?: string[] }>(`${BASE}/asignar-camara`, {
         ids,
+        id_camara
+    });
+    return data;
+};
+
+/** Cambiar el preenfrío de UNA producción (null = CEDA directo, sin preenfrío). */
+export const cambiarCamara = async (id_produccion: number, id_camara: number | null) => {
+    const { data } = await api.patch<{ mensaje: string; avisos?: string[] }>(`/produccion/${id_produccion}/camara`, {
         id_camara
     });
     return data;

@@ -10,6 +10,7 @@ import {
     ShieldAlert,
     ShieldCheck,
     Store,
+    Tractor,
     Truck,
     UserRound
 } from "lucide-react";
@@ -31,6 +32,7 @@ import type {
     BloqueDespacho,
     ClienteDisponible,
     DespachoCompletoPayload,
+    DirectoDisponible,
     NuevaCaja,
     Pieza,
     RespuestaDespachoCompleto,
@@ -42,16 +44,18 @@ import "../../styles/despachoTarimas.css";
 // ASISTENTE DE DESPACHO · operativo+
 // ============================================================================
 //   1 Destino     cliente/CEDIS al que va el camión
-//   2 Fruta       TARIMAS de los bloques que suben al camión
+//   2 Fruta       · Tarimas en cámara: tarimas de los bloques (enteras)
+//                 · Directo de finca: producción sin preenfrío (por cajas)
+//                 Un mismo camión puede llevar de las dos.
 //   3 Línea       línea fletera registrada
 //   4 Operador    de esa línea (o independiente) · alta ahí mismo
 //   5 Unidad      tracto + sencillo (1 caja) o full (2 cajas) · altas
 //   6 Confirmar   inspección de cada caja y datos de salida
 //
-// LA FRUTA SALE POR TARIMA
-//   Se toca la tarima física armada en el bloque: completa, media o mixta.
-//   Sube entera, con lo que lleva; no se capturan cajas ni tarimas. Al
-//   confirmar, la tarima sale de su bloque.
+// DIRECTO DE FINCA
+//   Lo que no tiene preenfrío asignado (CEDA). Se propone lo pendiente y se
+//   puede despachar una parte; el resto queda para otro camión. Granel puede
+//   ir con 0 tarimas.
 //
 // Al confirmar se guarda TODO y el despacho queda CERRADO (el camión salió).
 // ============================================================================
@@ -65,6 +69,8 @@ const horaActual = () => {
 };
 
 const PASOS = ["Destino", "Fruta", "Línea", "Operador", "Unidad", "Confirmar"] as const;
+
+type OrigenFruta = "camara" | "directo";
 
 interface EstadoPieza<N> {
     nuevo: boolean;
@@ -83,11 +89,27 @@ interface Inspeccion {
     observaciones: string;
 }
 
+interface CapturaDirecta {
+    cajas: string;
+    tarimas: string;
+}
+
 const cajaVacia = (): EstadoPieza<CapturaCaja> => ({
     nuevo: false,
     id: "",
     datos: { placas: "", numero_economico: "", largo_pies: "" }
 });
+
+/** Problema de la captura directa de un lote, o null si está bien */
+const problemaDirecta = (p: DirectoDisponible, c: CapturaDirecta): string | null => {
+    const cj = c.cajas === "" ? NaN : Number(c.cajas);
+    const tar = c.tarimas === "" ? 0 : Number(c.tarimas);
+    if (!Number.isInteger(cj) || cj <= 0) return "Captura las cajas que salen.";
+    if (cj > num(p.cajas_pendientes)) return `Solo quedan ${num(p.cajas_pendientes)} cajas por despachar.`;
+    if (!Number.isInteger(tar) || tar < 0) return "Las tarimas van en enteros (0 si es granel).";
+    if (tar > cj) return `${tar} tarimas con ${cj} cajas no es posible.`;
+    return null;
+};
 
 interface Props {
     onGuardado: (r: RespuestaDespachoCompleto) => void;
@@ -111,16 +133,20 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
     const [idCc, setIdCc] = useState<number | null>(null);
     const [buscarCliente, setBuscarCliente] = useState("");
 
-    // ---- 2 Fruta (tarimas) ----
+    // ---- 2 Fruta ----
+    const [origen, setOrigen] = useState<OrigenFruta>("camara");
     const [bloques, setBloques] = useState<BloqueDespacho[]>([]);
     const [sinBloque, setSinBloque] = useState({ lotes: 0, cajas: 0 });
+    const [directo, setDirecto] = useState<DirectoDisponible[]>([]);
     const [todos, setTodos] = useState(false);
-    const [cargandoTarimas, setCargandoTarimas] = useState(false);
+    const [cargandoFruta, setCargandoFruta] = useState(false);
     const [elegidas, setElegidas] = useState<Set<number>>(new Set());
+    const [directas, setDirectas] = useState<Record<number, CapturaDirecta>>({});
     const [confirmaReasignacion, setConfirmaReasignacion] = useState(false);
 
     // ---- 3 a 5 Transporte ----
     const [idLinea, setIdLinea] = useState("");
+    const [buscarLinea, setBuscarLinea] = useState("");
     const [operador, setOperador] = useState<EstadoPieza<{ nombre: string; celular: string }>>({
         nuevo: false,
         id: "",
@@ -172,20 +198,23 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
         };
     }, []);
 
-    // ---- Tarimas del destino ----
+    // ---- Fruta del destino ----
     useEffect(() => {
         if (idCc === null) return;
         let vivo = true;
-        setCargandoTarimas(true);
+        setCargandoFruta(true);
         despachoService
-            .getTarimas(idCc, todos)
+            .getFruta(idCc, todos)
             .then((r) => {
                 if (!vivo) return;
                 setBloques(r.bloques);
                 setSinBloque(r.sin_bloque);
+                setDirecto(r.directo);
+                // Si solo hay fruta directa, se abre esa pestaña
+                if (r.bloques.length === 0 && r.directo.length > 0) setOrigen("directo");
             })
             .catch((e) => vivo && setError(mensajeError(e)))
-            .finally(() => vivo && setCargandoTarimas(false));
+            .finally(() => vivo && setCargandoFruta(false));
         return () => {
             vivo = false;
         };
@@ -201,24 +230,47 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
         return t ? clientes.filter((c) => normalizar(`${c.cliente} ${c.cedis} ${c.acronimo_cc}`).includes(t)) : clientes;
     }, [clientes, buscarCliente]);
 
+    const lineasVisibles = useMemo(() => {
+    const t = normalizar(buscarLinea.trim());
+    if (!t) return lineas;
+    return lineas.filter((l) =>
+        normalizar(`${l.razon_social} ${l.rfc ?? ""} ${l.telefono_contacto ?? ""}`).includes(t)
+    );
+}, [lineas, buscarLinea]);
+
     const todasTarimas = useMemo(() => bloques.flatMap((b) => b.tarimas), [bloques]);
     const seleccion = todasTarimas.filter((t) => elegidas.has(t.id_tarima));
-    const totalTar = seleccion.length;
-    const totalCaj = seleccion.reduce((s, t) => s + num(t.cajas), 0);
-    const hayOtroCliente = seleccion.some((t) => t.de_otro_cliente);
+    const directasElegidas = directo.filter((p) => directas[p.id_produccion]);
+
+    const tarCamara = seleccion.length;
+    const cajCamara = seleccion.reduce((s, t) => s + num(t.cajas), 0);
+    const tarDirecto = directasElegidas.reduce((s, p) => s + num(directas[p.id_produccion].tarimas), 0);
+    const cajDirecto = directasElegidas.reduce((s, p) => s + num(directas[p.id_produccion].cajas), 0);
+    const totalTar = tarCamara + tarDirecto;
+    const totalCaj = cajCamara + cajDirecto;
+
+    const hayOtroCliente = seleccion.some((t) => t.de_otro_cliente) || directasElegidas.some((p) => p.de_otro_cliente);
 
     // Lo que viaja, por lote
     const porLote = useMemo(() => {
-        const m = new Map<number, { lote: string; sku: string; cajas: number }>();
+        const m = new Map<number, { lote: string; sku: string; cajas: number; directo: boolean }>();
         for (const t of seleccion) {
             for (const l of t.lotes) {
-                const a = m.get(l.id_produccion) ?? { lote: l.codigo_lote ?? "—", sku: l.codigo_sku ?? "", cajas: 0 };
+                const a = m.get(l.id_produccion) ?? { lote: l.codigo_lote ?? "—", sku: l.codigo_sku ?? "", cajas: 0, directo: false };
                 a.cajas += num(l.cantidad_cajas);
                 m.set(l.id_produccion, a);
             }
         }
+        for (const p of directasElegidas) {
+            m.set(p.id_produccion, {
+                lote: p.codigo_lote ?? "—",
+                sku: p.codigo_sku ?? "",
+                cajas: num(directas[p.id_produccion].cajas),
+                directo: true
+            });
+        }
         return [...m.values()];
-    }, [seleccion]);
+    }, [seleccion, directasElegidas, directas]);
 
     const alternarTarima = (id: number) =>
         setElegidas((s) => {
@@ -235,6 +287,18 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
             b.tarimas.forEach((t) => (todasDentro ? n.delete(t.id_tarima) : n.add(t.id_tarima)));
             return n;
         });
+
+    // Al marcar, se propone todo lo pendiente
+    const alternarDirecta = (p: DirectoDisponible) =>
+        setDirectas((s) => {
+            const n = { ...s };
+            if (n[p.id_produccion]) delete n[p.id_produccion];
+            else n[p.id_produccion] = { cajas: String(num(p.cajas_pendientes)), tarimas: String(num(p.tarimas_pendientes)) };
+            return n;
+        });
+
+    const ponerDirecta = (id: number, campo: keyof CapturaDirecta, v: string) =>
+        setDirectas((s) => ({ ...s, [id]: { ...s[id], [campo]: v } }));
 
     const opcionesOperador = operadores
         .filter((o) => compatible(o.id_linea_fletera))
@@ -278,7 +342,12 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
         if (p === 0) return idCc === null ? "Elige el destino del despacho." : null;
 
         if (p === 1) {
-            if (totalTar === 0) return "Toca las tarimas que suben al camión.";
+            if (seleccion.length === 0 && directasElegidas.length === 0)
+                return "Elige las tarimas de cámara o la fruta directa que sube al camión.";
+            for (const d of directasElegidas) {
+                const problema = problemaDirecta(d, directas[d.id_produccion]);
+                if (problema) return `${d.codigo_lote ?? d.id_produccion} · ${d.codigo_sku}: ${problema}`;
+            }
             if (hayOtroCliente && !confirmaReasignacion) return "Confirma la reasignación de la fruta de otro cliente.";
             return null;
         }
@@ -384,6 +453,11 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
             observaciones: observaciones.trim() || null,
             confirmar_reasignacion: hayOtroCliente && confirmaReasignacion,
             id_tarimas: seleccion.map((t) => t.id_tarima),
+            lineas_directas: directasElegidas.map((p) => ({
+                id_produccion: p.id_produccion,
+                cantidad_cajas: Number(directas[p.id_produccion].cajas),
+                cantidad_tarimas: Number(directas[p.id_produccion].tarimas || 0)
+            })),
             transporte: {
                 id_linea_fletera: Number(idLinea),
                 operador: operador.nuevo
@@ -469,6 +543,68 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
         );
     };
 
+    const tarjetaDirecta = (p: DirectoDisponible) => {
+        const c = directas[p.id_produccion];
+        const problema = c ? problemaDirecta(p, c) : null;
+        return (
+            <div key={p.id_produccion} className={`stock ${c ? "stock--activo" : ""} ${p.de_otro_cliente ? "stock--otro" : ""} ${problema ? "stock--error" : ""}`}>
+                <label className="stock__elegir">
+                    <input type="checkbox" checked={Boolean(c)} onChange={() => alternarDirecta(p)} />
+                    <div>
+                        <strong>
+                            {p.codigo_productor} {p.codigo_finca} {p.nombre_finca}
+                        </strong>
+                        <small>
+                            <span className="mono">{p.codigo_lote ?? "—"}</span> · {p.codigo_sku} {p.calidad_sku}
+                        </small>
+                        <small>
+                            Empaque {fechaCorta(p.fecha_empaque)}
+                            {p.fecha_entrega ? ` · entrega ${fechaCorta(p.fecha_entrega)}` : ""}
+                            {p.de_otro_cliente ? ` · planeada para ${p.acronimo_cc ?? p.cliente}` : ""}
+                        </small>
+                    </div>
+                </label>
+                <div className="stock__lado">
+                    <span className="chip chip--ambar">Directo</span>
+                    <span>
+                        {num(p.cajas_pendientes)} cj pendientes
+                        {num(p.cajas_despachadas) > 0 ? ` de ${num(p.cajas_planeadas)}` : ""}
+                    </span>
+                </div>
+                {c && (
+                    <div className="stock__cantidades">
+                        <label className="campo">
+                            <span>Cajas que salen</span>
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                min={1}
+                                max={num(p.cajas_pendientes)}
+                                step={1}
+                                value={c.cajas}
+                                onChange={(e) => ponerDirecta(p.id_produccion, "cajas", e.target.value)}
+                            />
+                        </label>
+                        <label className="campo">
+                            <span>
+                                Tarimas <small>(0 si es granel)</small>
+                            </span>
+                            <input
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                step={1}
+                                value={c.tarimas}
+                                onChange={(e) => ponerDirecta(p.id_produccion, "tarimas", e.target.value)}
+                            />
+                        </label>
+                        {problema && <small className="campo__mensaje stock__problema">{problema}</small>}
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     // ---- Vista ----
     return (
         <Modal
@@ -532,7 +668,7 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                 autoFocus
                             />
                             {clientesVisibles.length === 0 ? (
-                                <p className="pieza__vacio">No hay fruta en stock para despachar.</p>
+                                <p className="pieza__vacio">No hay fruta pendiente de despachar.</p>
                             ) : (
                                 <div className="asistente__tarjetas">
                                     {clientesVisibles.map((c) => (
@@ -544,8 +680,10 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                                 if (c.id_cc !== idCc) {
                                                     setIdCc(c.id_cc);
                                                     setElegidas(new Set());
+                                                    setDirectas({});
                                                     setTodos(false);
                                                     setConfirmaReasignacion(false);
+                                                    setOrigen("camara");
                                                 }
                                             }}
                                         >
@@ -559,6 +697,7 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                                     {num(c.cajas_disponibles).toLocaleString("es-MX")} cj
                                                     {c.fecha_entrega_proxima ? ` · cita ${fechaCorta(c.fecha_entrega_proxima)}` : ""}
                                                 </small>
+                                                {c.con_directo && <small className="dt__directo">Incluye fruta directa de finca</small>}
                                             </div>
                                         </button>
                                     ))}
@@ -567,65 +706,103 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                         </div>
                     )}
 
-                    {/* ======== 2 FRUTA (TARIMAS) ======== */}
+                    {/* ======== 2 FRUTA ======== */}
                     {paso === 1 && (
                         <div className="asistente__cuerpo">
                             <div className="asistente__barra">
-                                <label className="interruptor">
-                                    <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
-                                    Incluir tarimas de otros clientes
-                                </label>
+                                <div className="segmentado" role="tablist">
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={origen === "camara"}
+                                        className={origen === "camara" ? "activo" : ""}
+                                        onClick={() => setOrigen("camara")}
+                                    >
+                                        <Layers size={16} /> Tarimas en cámara {tarCamara > 0 && <span>{tarCamara}</span>}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={origen === "directo"}
+                                        className={origen === "directo" ? "activo" : ""}
+                                        onClick={() => setOrigen("directo")}
+                                    >
+                                        <Tractor size={16} /> Directo de finca{" "}
+                                        {directasElegidas.length > 0 ? <span>{directasElegidas.length}</span> : directo.length > 0 ? <span>{directo.length}</span> : null}
+                                    </button>
+                                </div>
                                 <span className="chip chip--azul">
-                                    {totalTar} tarima(s) · {totalCaj} cj
+                                    {totalTar} tar · {totalCaj} cj
                                 </span>
                             </div>
-                            <p className="pieza__vacio">Toca las tarimas que suben al camión. Cada tarima sube entera, con lo que lleva.</p>
 
-                            {sinBloque.lotes > 0 && (
-                                <div className="alerta alerta--aviso">
-                                    <AlertTriangle size={16} className="icono-en-linea" /> Hay {sinBloque.cajas} cajas de {sinBloque.lotes} lote(s) de
-                                    este cliente sin armar en bloques: ármalas en Bloques y pulpeos para poder despacharlas.
-                                </div>
-                            )}
+                            <label className="interruptor">
+                                <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
+                                Incluir fruta de otros clientes
+                            </label>
 
-                            {cargandoTarimas ? (
+                            {cargandoFruta ? (
                                 <div className="crud__vacio">
                                     <div className="spinner" />
                                 </div>
-                            ) : bloques.length === 0 ? (
-                                <p className="pieza__vacio">No hay tarimas armadas para este destino en tus cámaras.</p>
+                            ) : origen === "camara" ? (
+                                <>
+                                    <p className="pieza__vacio">Toca las tarimas que suben al camión. Cada tarima sube entera, con lo que lleva.</p>
+                                    {sinBloque.lotes > 0 && (
+                                        <div className="alerta alerta--aviso">
+                                            <AlertTriangle size={16} className="icono-en-linea" /> Hay {sinBloque.cajas} cajas de {sinBloque.lotes} lote(s)
+                                            de este cliente en cámara sin armar en bloques: ármalas en Bloques y pulpeos para poder despacharlas.
+                                        </div>
+                                    )}
+                                    {bloques.length === 0 ? (
+                                        <p className="pieza__vacio">No hay tarimas en cámara para este destino.</p>
+                                    ) : (
+                                        <div className="dt__bloques">
+                                            {bloques.map((b) => {
+                                                const todasDentro = b.tarimas.every((t) => elegidas.has(t.id_tarima));
+                                                return (
+                                                    <div key={b.id_bloque} className="dt__bloque">
+                                                        <div className="dt__bloque-cabeza">
+                                                            <Layers size={16} />
+                                                            <strong className="mono">{b.codigo_bloque}</strong>
+                                                            <small>
+                                                                {b.tarimas.length} tarima(s) disponibles · {b.tarimas[0]?.nombre_camara}
+                                                            </small>
+                                                            <button type="button" className="enlace enlace--verde" onClick={() => alternarBloque(b)}>
+                                                                {todasDentro ? "Quitar todas" : "Todas"}
+                                                            </button>
+                                                        </div>
+                                                        <div className="dt__rejilla">{b.tarimas.map(tarjetaTarima)}</div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </>
                             ) : (
-                                <div className="dt__bloques">
-                                    {bloques.map((b) => {
-                                        const todasDentro = b.tarimas.every((t) => elegidas.has(t.id_tarima));
-                                        return (
-                                            <div key={b.id_bloque} className="dt__bloque">
-                                                <div className="dt__bloque-cabeza">
-                                                    <Layers size={16} />
-                                                    <strong className="mono">{b.codigo_bloque}</strong>
-                                                    <small>
-                                                        {b.tarimas.length} tarima(s) disponibles · {b.tarimas[0]?.nombre_camara}
-                                                    </small>
-                                                    <button type="button" className="enlace enlace--verde" onClick={() => alternarBloque(b)}>
-                                                        {todasDentro ? "Quitar todas" : "Todas"}
-                                                    </button>
-                                                </div>
-                                                <div className="dt__rejilla">{b.tarimas.map(tarjetaTarima)}</div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
+                                <>
+                                    <p className="pieza__vacio">
+                                        Fruta sin preenfrío asignado: sale directo de la finca. Marca el lote y ajusta las cajas si solo sube una parte;
+                                        el resto queda pendiente para otro camión.
+                                    </p>
+                                    {directo.length === 0 ? (
+                                        <p className="pieza__vacio">No hay fruta directa pendiente para este destino.</p>
+                                    ) : (
+                                        <div className="asistente__stock">{directo.map(tarjetaDirecta)}</div>
+                                    )}
+                                </>
                             )}
 
                             {porLote.length > 0 && (
                                 <p className="formulario__nota">
-                                    Suben {totalTar} tarima(s): {porLote.map((l) => `${l.lote} ${l.sku} ${l.cajas} cj`).join(" · ")}
+                                    Suben {totalTar} tarima(s) y {totalCaj} cajas:{" "}
+                                    {porLote.map((l) => `${l.lote} ${l.sku} ${l.cajas} cj${l.directo ? " (directo)" : ""}`).join(" · ")}
                                 </p>
                             )}
 
                             {hayOtroCliente && (
                                 <div className="alerta alerta--aviso">
-                                    <AlertTriangle size={16} className="icono-en-linea" /> Elegiste tarimas con fruta planeada para otro cliente.
+                                    <AlertTriangle size={16} className="icono-en-linea" /> Elegiste fruta planeada para otro cliente.
                                     <label className="interruptor asistente__confirma">
                                         <input
                                             type="checkbox"
@@ -642,11 +819,21 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                     {/* ======== 3 LÍNEA ======== */}
                     {paso === 2 && (
                         <div className="asistente__cuerpo">
+                            <input
+                                className="asistente__buscar"
+                                type="search"
+                             value={buscarLinea}
+                                onChange={(e) => setBuscarLinea(e.target.value)}
+                                placeholder="Buscar línea fletera, RFC o teléfono…"
+                                autoFocus
+                            />
                             {lineas.length === 0 ? (
                                 <p className="pieza__vacio">No hay líneas fleteras activas. Regístrala en Catálogos › Líneas fleteras.</p>
+                            ) : lineasVisibles.length === 0 ? (
+                             <p className="pieza__vacio">Ninguna línea fletera coincide con "{buscarLinea}".</p>
                             ) : (
                                 <div className="asistente__tarjetas">
-                                    {lineas.map((l) => (
+                                    {lineasVisibles.map((l) => (
                                         <button
                                             key={l.id_linea_fletera}
                                             type="button"
@@ -657,7 +844,7 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                             <div>
                                                 <strong>{l.razon_social}</strong>
                                                 <small>
-                                                    {l.rfc} · {l.telefono_contacto}
+                                {l.rfc} · {l.telefono_contacto}
                                                 </small>
                                             </div>
                                         </button>
@@ -824,6 +1011,14 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                     </strong>
                                 </div>
                                 <div>
+                                    <small>Origen</small>
+                                    <strong>
+                                        {[tarCamara ? `${tarCamara} tar de cámara` : "", directasElegidas.length ? `${cajDirecto} cj directo` : ""]
+                                            .filter(Boolean)
+                                            .join(" + ")}
+                                    </strong>
+                                </div>
+                                <div>
                                     <small>Línea</small>
                                     <strong>{lineaSel?.razon_social}</strong>
                                 </div>
@@ -834,17 +1029,15 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                     <strong>{textoOperador}</strong>
                                 </div>
                                 <div>
-                                    <small>Tracto</small>
-                                    <strong className="mono">{textoTracto}</strong>
-                                </div>
-                                <div>
-                                    <small>Unidad</small>
-                                    <strong>{tipoUnidad === 2 ? "Full" : "Sencillo"}</strong>
+                                    <small>Tracto · Unidad</small>
+                                    <strong>
+                                        <span className="mono">{textoTracto}</span> · {tipoUnidad === 2 ? "Full" : "Sencillo"}
+                                    </strong>
                                 </div>
                             </div>
 
                             <h3 className="asistente__subtitulo">Inspección de inocuidad</h3>
-                            <p className="pieza__vacio">Limpieza, olores, plagas y que la caja no esté dañada.</p>
+                            <p className="pieza__vacio">Limpieza, olores, plagas y que la caja no esté dañada. Aplica también a la fruta directa.</p>
                             {Array.from({ length: tipoUnidad }, (_, i) => {
                                 const ins = inspeccion[i];
                                 return (
@@ -913,8 +1106,8 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                             </div>
 
                             <p className="asistente__aviso">
-                                <CheckCircle2 size={16} className="icono-en-linea" /> Al confirmar, las tarimas salen de sus bloques, la fruta se
-                                descuenta de las cámaras y el despacho queda <strong>cerrado</strong>.
+                                <CheckCircle2 size={16} className="icono-en-linea" /> Al confirmar, las tarimas salen de sus bloques, la fruta de cámara
+                                se descuenta, la directa se marca como despachada y el despacho queda <strong>cerrado</strong>.
                             </p>
                         </div>
                     )}

@@ -1,0 +1,4 @@
+/* Agregar al final de src/styles/despachoTarimas.css */
+.dt__directo { color: #8a4b0f !important; font-weight: 600; }
+.stock--error { border-color: var(--rojo); }
+.stock__problema { grid-column: 1 / -1; }
