@@ -143,6 +143,7 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
     const [elegidas, setElegidas] = useState<Set<number>>(new Set());
     const [directas, setDirectas] = useState<Record<number, CapturaDirecta>>({});
     const [confirmaReasignacion, setConfirmaReasignacion] = useState(false);
+    const [buscarFruta, setBuscarFruta] = useState("");
 
     // ---- 3 a 5 Transporte ----
     const [idLinea, setIdLinea] = useState("");
@@ -239,6 +240,33 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
 }, [lineas, buscarLinea]);
 
     const todasTarimas = useMemo(() => bloques.flatMap((b) => b.tarimas), [bloques]);
+    const textoFruta = normalizar(buscarFruta.trim());
+
+const bloquesVisibles = useMemo(() => {
+    if (!textoFruta) return bloques;
+    return bloques
+        .map((b) => ({
+            ...b,
+            tarimas: b.tarimas.filter((t) =>
+                normalizar(
+                    `${b.codigo_bloque} T${t.posicion} ${t.nombre_camara} ` +
+                    t.lotes
+                        .map((l) => `${l.codigo_lote ?? ""} ${l.codigo_sku ?? ""} ${l.calidad_sku ?? ""} ${l.codigo_productor ?? ""} ${l.codigo_finca ?? ""} ${l.nombre_finca ?? ""} ${l.acronimo_cc ?? ""}`)
+                        .join(" ")
+                ).includes(textoFruta)
+            )
+        }))
+        .filter((b) => b.tarimas.length > 0);
+}, [bloques, textoFruta]);
+
+const directoVisibles = useMemo(() => {
+    if (!textoFruta) return directo;
+    return directo.filter((p) =>
+        normalizar(
+            `${p.codigo_lote ?? ""} ${p.codigo_sku ?? ""} ${p.calidad_sku ?? ""} ${p.codigo_productor ?? ""} ${p.codigo_finca ?? ""} ${p.nombre_finca ?? ""} ${p.acronimo_cc ?? ""}`
+        ).includes(textoFruta)
+    );
+}, [directo, textoFruta]);
     const seleccion = todasTarimas.filter((t) => elegidas.has(t.id_tarima));
     const directasElegidas = directo.filter((p) => directas[p.id_produccion]);
 
@@ -681,6 +709,7 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                                     setIdCc(c.id_cc);
                                                     setElegidas(new Set());
                                                     setDirectas({});
+                                                    setBuscarFruta("");
                                                     setTodos(false);
                                                     setConfirmaReasignacion(false);
                                                     setOrigen("camara");
@@ -740,6 +769,13 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                 <input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} />
                                 Incluir fruta de otros clientes
                             </label>
+                            <input
+                                className="asistente__buscar"
+                                type="search"
+                                value={buscarFruta}
+                                onChange={(e) => setBuscarFruta(e.target.value)}
+                                placeholder="Buscar lote, SKU, descripción, finca o bloque…"
+                            />
 
                             {cargandoFruta ? (
                                 <div className="crud__vacio">
@@ -756,6 +792,8 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                     )}
                                     {bloques.length === 0 ? (
                                         <p className="pieza__vacio">No hay tarimas en cámara para este destino.</p>
+                                    ) : bloquesVisibles.length === 0 ? (
+                                        <p className="pieza__vacio">Ninguna tarima coincide con "{buscarFruta}".</p>
                                     ) : (
                                         <div className="dt__bloques">
                                             {bloques.map((b) => {
@@ -788,7 +826,11 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                     {directo.length === 0 ? (
                                         <p className="pieza__vacio">No hay fruta directa pendiente para este destino.</p>
                                     ) : (
-                                        <div className="asistente__stock">{directo.map(tarjetaDirecta)}</div>
+                                        directoVisibles.length === 0 ? (
+                                            <p className="pieza__vacio">Ningún lote coincide con "{buscarFruta}".</p>
+                                        ) : (
+                                            <div className="asistente__stock">{directoVisibles.map(tarjetaDirecta)}</div>
+                                        )
                                     )}
                                 </>
                             )}
