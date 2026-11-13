@@ -60,7 +60,7 @@ const iniciales = (u: UsuarioCuenta) =>
     `${u.nombre_empleado.trim()[0] ?? ""}${u.apellidos_empleado.trim()[0] ?? ""}`.toUpperCase() ||
     u.usuario.slice(0, 2).toUpperCase();
 
-/** Supervisor u operativo activo sin cámaras: no ve ningún dato */
+/** Cuenta activa cuyo rol solo ve sus cámaras y no tiene ninguna: no ve datos */
 const sinZona = (u: UsuarioCuenta) =>
     Number(u.estado) === 1 && !u.alcance_total && Number(u.camaras_asignadas) === 0;
 
@@ -208,8 +208,8 @@ export default function Usuarios() {
 
             {conteo.sinZona > 0 && (
                 <div className="alerta alerta--aviso">
-                    {conteo.sinZona} supervisor(es) u operativo(s) no tienen cámaras asignadas y no ven ningún
-                    dato. Usa el botón <MapPin size={14} className="icono-en-linea" /> para asignarles su zona.
+                    {conteo.sinZona} cuenta(s) cuyo rol solo ve sus cámaras no tienen cámaras asignadas y no
+                    ven ningún dato. Usa el botón <MapPin size={14} className="icono-en-linea" /> para asignarles su zona.
                 </div>
             )}
 
@@ -235,7 +235,7 @@ export default function Usuarios() {
                         <option value={0}>Todos los roles</option>
                         {roles.map((r) => (
                             <option key={r.id_role} value={r.id_role}>
-                                {NOMBRE_ROL[r.id_role] ?? r.tipo}
+                                {NOMBRE_ROL[r.id_role] ?? (r as RolCatalogo & { descripcion?: string }).descripcion ?? r.tipo}
                             </option>
                         ))}
                     </select>
@@ -338,7 +338,7 @@ export default function Usuarios() {
                                             </td>
                                             <td data-etiqueta="Rol">
                                                 <span className={`chip chip--rol-${u.id_role}`}>
-                                                    {NOMBRE_ROL[u.id_role] ?? u.rol}
+                                                    {NOMBRE_ROL[u.id_role] ?? (u as UsuarioCuenta & { rol_descripcion?: string }).rol_descripcion ?? u.rol}
                                                 </span>
                                             </td>
                                             <td data-etiqueta="Zona de trabajo">

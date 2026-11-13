@@ -20,11 +20,20 @@ import type { EmpleadoLibre, RolCatalogo, UsuarioCuenta } from "../../types/usua
 // ============================================================================
 
 export const DESCRIPCION_ROL: Record<number, string> = {
-    1: "Acceso total: catálogos, usuarios, bajas e historial.",
-    2: "Ve todas las cámaras. Administra catálogos, planeación y despachos.",
+    1: "Acceso total: catálogos, usuarios, bajas, historial y tarifas.",
+    2: "Ve todas las cámaras. Producción, preenfríos, catálogos y despachos. No ve tarifas.",
     3: "Solo sus cámaras. Recibe, traslada, pulpea y cierra despachos.",
-    4: "Solo sus cámaras. Captura recepciones, picking y pulpeos."
+    4: "Solo sus cámaras. Captura recepciones, picking y pulpeos.",
+    5: "Chiapas. Solo captura la tarifa de los fletes y sus motivos de desviación.",
+    6: "Colima. Sus cámaras (preenfríos arrendados), despachos y tarifas de su zona.",
+    7: "Tabasco. Despacho directo de finca y tarifas de su zona.",
+    8: "Ve todo. Autoriza, rechaza y corrige tarifas; administra rutas y motivos.",
+    9: "Ve todo, sin poder registrar ni corregir nada."
 };
+
+/** ¿El rol ve solo sus cámaras? Sale de roles.alcance_total (1/0). */
+const soloSusCamaras = (r: RolCatalogo | undefined) =>
+    r !== undefined && !Number((r as RolCatalogo & { alcance_total?: number | boolean }).alcance_total);
 
 const PATRON_USUARIO = /^[a-z0-9._-]+$/;
 
@@ -300,7 +309,7 @@ export default function UsuarioFormulario({ cuenta, roles, esUnoMismo, onGuardad
                                 />
                                 <span className={`rol-opcion__punto rol-opcion__punto--${r.id_role}`} />
                                 <span className="rol-opcion__texto">
-                                    <strong>{NOMBRE_ROL[r.id_role] ?? r.tipo}</strong>
+                                    <strong>{NOMBRE_ROL[r.id_role] ?? (r as RolCatalogo & { descripcion?: string }).descripcion ?? r.tipo}</strong>
                                     <small>{DESCRIPCION_ROL[r.id_role] ?? ""}</small>
                                 </span>
                             </label>
@@ -310,9 +319,9 @@ export default function UsuarioFormulario({ cuenta, roles, esUnoMismo, onGuardad
                 </fieldset>
             </form>
 
-            {(rolElegido === 3 || rolElegido === 4) && (
+            {soloSusCamaras(roles.find((r) => r.id_role === rolElegido)) && (
                 <p className="formulario__nota">
-                    Supervisores y operativos solo ven sus cámaras. Después de guardar, asígnale su
+                    Este rol solo ve sus cámaras. Después de guardar, asígnale su
                     <strong> zona de trabajo</strong> o no verá ningún dato.
                 </p>
             )}

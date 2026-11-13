@@ -2,19 +2,25 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { tieneRol } from "../config/permissions";
 import type { Rol } from "../config/permissions";
+import { inicioDelRol, rutaPermitida } from "../config/accesoRoles";
+import type { Usuario } from "../types/auth";
 
 // ============================================================================
 // RUTA PROTEGIDA
 // ============================================================================
 // Sin sesión → al login, recordando a dónde quería ir.
-// Con rolMinimo y sin el rol → al inicio.
+// Rol con rutas restringidas (config/accesoRoles.ts) que entra a una ruta
+// que no le toca (incluido el Dashboard al iniciar sesión, o una URL escrita
+// a mano) → a su primera pantalla.
+// Sin el nivel (rolMinimo) o sin la condición extra (requiere) → al inicio.
 // ============================================================================
 
 interface Props {
     rolMinimo?: Rol;
+    requiere?: (usuario: Usuario | null) => boolean;
 }
 
-export default function RutaProtegida({ rolMinimo }: Props) {
+export default function RutaProtegida({ rolMinimo, requiere }: Props) {
     const { autenticado, cargando, usuario } = useAuth();
     const location = useLocation();
 
@@ -31,8 +37,13 @@ export default function RutaProtegida({ rolMinimo }: Props) {
         return <Navigate to="/login" replace state={{ desde: location.pathname }} />;
     }
 
-    if (rolMinimo && !tieneRol(usuario, rolMinimo)) {
-        return <Navigate to="/" replace />;
+    // Coordinadores de transporte: solo sus módulos
+    if (!rutaPermitida(usuario?.id_role, location.pathname)) {
+        return <Navigate to={inicioDelRol(usuario?.id_role)} replace />;
+    }
+
+    if ((rolMinimo && !tieneRol(usuario, rolMinimo)) || (requiere && !requiere(usuario))) {
+        return <Navigate to={inicioDelRol(usuario?.id_role)} replace />;
     }
 
     return <Outlet />;

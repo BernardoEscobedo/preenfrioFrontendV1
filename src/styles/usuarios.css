@@ -183,3 +183,24 @@
     .selector { width: 100%; }
     .zona__contador { margin: 0 auto 4px; }
 }
+
+/* ---- Roles 5 a 9 ---- */
+/* Coord. transporte: Chiapas teal · Colima naranja · Tabasco cian
+   Gerente: rojo · Analista: gris */
+.rol-opcion__punto--5 { background: #0f766e; }
+.rol-opcion__punto--6 { background: #c2410c; }
+.rol-opcion__punto--7 { background: #0e7490; }
+.rol-opcion__punto--8 { background: #b91c1c; }
+.rol-opcion__punto--9 { background: #64748b; }
+
+.chip--rol-5 { color: #0f766e; background: #ccfbf1; }
+.chip--rol-6 { color: #c2410c; background: #ffedd5; }
+.chip--rol-7 { color: #0e7490; background: #cffafe; }
+.chip--rol-8 { color: #b91c1c; background: #fee2e2; }
+.chip--rol-9 { color: #475569; background: #f1f5f9; }
+
+.persona__avatar--rol-5 { color: #0f766e; background: #ccfbf1; }
+.persona__avatar--rol-6 { color: #c2410c; background: #ffedd5; }
+.persona__avatar--rol-7 { color: #0e7490; background: #cffafe; }
+.persona__avatar--rol-8 { color: #b91c1c; background: #fee2e2; }
+.persona__avatar--rol-9 { color: #475569; background: #f1f5f9; }

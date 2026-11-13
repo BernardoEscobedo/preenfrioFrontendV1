@@ -7,28 +7,34 @@ import {
     Home,
     ListOrdered,
     PackageCheck,
+    Receipt,
     Thermometer,
     Truck,
     Users,
     Wrench
 } from "lucide-react";
-import { ROLES } from "./permissions";
+import { ROLES, puedeTarifas } from "./permissions";
 import type { Rol } from "./permissions";
+import type { Usuario } from "../types/auth";
 
 // ============================================================================
 // MENÚ LATERAL
 // ============================================================================
 // Una sola fuente para el menú Y para las rutas: App.tsx genera las rutas a
-// partir de esta lista, así un módulo nuevo se agrega en un solo lugar.
+// partir de esta lista.
 //
-// rolMinimo replica los permisos del backend. Ocultar la opción es solo
-// comodidad; quien protege de verdad es el backend.
+//   rolMinimo  nivel mínimo (1 admin · 2 coordinador · 3 supervisor · 4 operativo)
+//   requiere   condición extra (por ejemplo, acceso a tarifas). Si viene,
+//              también se debe cumplir.
+//
+// Ocultar la opción es solo comodidad; quien protege de verdad es el backend.
 // ============================================================================
 
 export interface SubItemMenu {
     etiqueta: string;
     ruta: string;
     rolMinimo: Rol;
+    requiere?: (usuario: Usuario | null) => boolean;
 }
 
 export interface ItemMenu extends SubItemMenu {
@@ -43,6 +49,13 @@ export const MENU: ItemMenu[] = [
     { etiqueta: "Procesos en cámara", ruta: "/cola", icono: ListOrdered, rolMinimo: ROLES.OPERATIVO },
     { etiqueta: "Movimientos", ruta: "/movimientos", icono: ArrowLeftRight, rolMinimo: ROLES.OPERATIVO },
     { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, rolMinimo: ROLES.OPERATIVO },
+    {
+        etiqueta: "Tarifas logísticas",
+        ruta: "/tarifas",
+        icono: Receipt,
+        rolMinimo: ROLES.COORDINADOR,
+        requiere: (u) => puedeTarifas(u, "ver")
+    },
     { etiqueta: "Bloques y pulpeos", ruta: "/pulpeos", icono: Thermometer, rolMinimo: ROLES.OPERATIVO },
     { etiqueta: "Mantenimientos", ruta: "/mantenimientos", icono: Wrench, rolMinimo: ROLES.OPERATIVO },
     {
@@ -61,7 +74,19 @@ export const MENU: ItemMenu[] = [
             { etiqueta: "Tractocamiones", ruta: "/catalogos/tractocamiones", rolMinimo: ROLES.COORDINADOR },
             { etiqueta: "Cajas refrigeradas", ruta: "/catalogos/cajas-refrigeradas", rolMinimo: ROLES.COORDINADOR },
             { etiqueta: "Cámaras", ruta: "/catalogos/camaras", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Empleados", ruta: "/catalogos/empleados", rolMinimo: ROLES.COORDINADOR }
+            { etiqueta: "Empleados", ruta: "/catalogos/empleados", rolMinimo: ROLES.COORDINADOR },
+            {
+                etiqueta: "Rutas y tarifas",
+                ruta: "/catalogos/tarifas",
+                rolMinimo: ROLES.COORDINADOR,
+                requiere: (u) => puedeTarifas(u, "ver")
+            },
+            {
+                etiqueta: "Motivos de desviación",
+                ruta: "/catalogos/motivos-desviacion",
+                rolMinimo: ROLES.COORDINADOR,
+                requiere: (u) => puedeTarifas(u, "ver")
+            }
         ]
     },
     { etiqueta: "Usuarios", ruta: "/usuarios", icono: Users, rolMinimo: ROLES.ADMIN },
@@ -69,6 +94,4 @@ export const MENU: ItemMenu[] = [
 ];
 
 /** Todas las rutas navegables (los grupos no son página: sus hijos sí). */
-export const RUTAS_MENU: SubItemMenu[] = MENU.flatMap((item) =>
-    item.hijos ? item.hijos : [item]
-);
+export const RUTAS_MENU: SubItemMenu[] = MENU.flatMap((item) => (item.hijos ? item.hijos : [item]));

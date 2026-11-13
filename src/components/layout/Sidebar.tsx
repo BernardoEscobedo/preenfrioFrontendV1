@@ -5,11 +5,25 @@ import { useAuth } from "../../context/AuthContext";
 import { MENU } from "../../config/menu";
 import { NOMBRE_ROL, tieneRol } from "../../config/permissions";
 
+// El coordinador de transporte Chiapas solo trabaja tarifas: captura la
+// tarifa del flete y sus motivos de desviación.
+const ROLES_SOLO_TARIFAS = [5];
+const RUTA_TARIFAS = "/tarifas";
+
+type ConRequisito = { ruta: string; rolMinimo: number; requiere?: (u: unknown) => boolean };
+
+/** Nivel del rol + capacidad extra (requiere) + restricción del coordinador Chiapas */
+const puedeVer = (usuario: unknown, item: ConRequisito, idRole: number | undefined) =>
+    tieneRol(usuario as Parameters<typeof tieneRol>[0], item.rolMinimo) &&
+    (!item.requiere || item.requiere(usuario)) &&
+    (!ROLES_SOLO_TARIFAS.includes(Number(idRole)) || item.ruta.startsWith(RUTA_TARIFAS));
+
 // ============================================================================
 // MENÚ LATERAL
 // ============================================================================
 // Fondo: /SIDEBAR_DASHBOARD.jpg con velo verde oscuro (ver layout.css).
-// Las opciones se filtran por rol.
+// Las opciones se filtran por nivel del rol y por capacidad (item.requiere).
+// El coordinador de transporte Chiapas solo ve Tarifas logísticas.
 // En pantallas angostas es un cajón que se abre con el botón ☰.
 // ============================================================================
 
@@ -33,7 +47,13 @@ export default function Sidebar({ abierto, onCerrar }: Props) {
         return inicial;
     });
 
-    const visibles = MENU.filter((item) => tieneRol(usuario, item.rolMinimo));
+    const idRole = usuario?.id_role;
+    // Un grupo se ve si alguno de sus hijos se ve
+    const visibles = MENU.filter((item) =>
+        item.hijos
+            ? item.hijos.some((h) => puedeVer(usuario, h as ConRequisito, idRole))
+            : puedeVer(usuario, item as ConRequisito, idRole)
+    );
 
     const nombre = [usuario?.nombre_empleado, usuario?.apellidos_empleado]
         .filter(Boolean)
@@ -69,7 +89,7 @@ export default function Sidebar({ abierto, onCerrar }: Props) {
                         const Icono = item.icono;
 
                         if (item.hijos) {
-                            const hijos = item.hijos.filter((h) => tieneRol(usuario, h.rolMinimo));
+                            const hijos = item.hijos.filter((h) => puedeVer(usuario, h as ConRequisito, idRole));
                             const abiertoGrupo = Boolean(gruposAbiertos[item.ruta]);
                             const activo = hijos.some((h) => location.pathname.startsWith(h.ruta));
 
