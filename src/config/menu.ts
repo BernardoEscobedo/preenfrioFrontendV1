@@ -50,7 +50,7 @@ export const MENU: ItemMenu[] = [
     { etiqueta: "Movimientos", ruta: "/movimientos", icono: ArrowLeftRight, rolMinimo: ROLES.OPERATIVO },
     { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, rolMinimo: ROLES.OPERATIVO },
     {
-        etiqueta: "Tarifas logísticas",
+        etiqueta: "Costos de transporte",
         ruta: "/tarifas",
         icono: Receipt,
         rolMinimo: ROLES.COORDINADOR,

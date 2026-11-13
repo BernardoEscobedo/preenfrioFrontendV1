@@ -4,26 +4,28 @@ import { ChevronDown, LogOut, X } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { MENU } from "../../config/menu";
 import { NOMBRE_ROL, tieneRol } from "../../config/permissions";
-
-// El coordinador de transporte Chiapas solo trabaja tarifas: captura la
-// tarifa del flete y sus motivos de desviación.
-const ROLES_SOLO_TARIFAS = [5];
-const RUTA_TARIFAS = "/tarifas";
+import { rutaPermitida } from "../../config/accesoRoles";
 
 type ConRequisito = { ruta: string; rolMinimo: number; requiere?: (u: unknown) => boolean };
 
-/** Nivel del rol + capacidad extra (requiere) + restricción del coordinador Chiapas */
+/**
+ * Nivel del rol + capacidad extra (requiere) + módulos permitidos del rol
+ * (config/accesoRoles.ts: coordinadores de transporte).
+ */
 const puedeVer = (usuario: unknown, item: ConRequisito, idRole: number | undefined) =>
     tieneRol(usuario as Parameters<typeof tieneRol>[0], item.rolMinimo) &&
     (!item.requiere || item.requiere(usuario)) &&
-    (!ROLES_SOLO_TARIFAS.includes(Number(idRole)) || item.ruta.startsWith(RUTA_TARIFAS));
+    rutaPermitida(idRole, item.ruta);
 
 // ============================================================================
 // MENÚ LATERAL
 // ============================================================================
 // Fondo: /SIDEBAR_DASHBOARD.jpg con velo verde oscuro (ver layout.css).
-// Las opciones se filtran por nivel del rol y por capacidad (item.requiere).
-// El coordinador de transporte Chiapas solo ve Tarifas logísticas.
+// Las opciones se filtran por nivel del rol, por capacidad (item.requiere) y
+// por los módulos permitidos del rol (config/accesoRoles.ts):
+//   Coord. transporte Chiapas  solo Tarifas
+//   Coord. transporte Colima   Producción, Recepciones, Despachos y Tarifas
+//   Coord. transporte Tabasco  Producción, Despachos y Tarifas
 // En pantallas angostas es un cajón que se abre con el botón ☰.
 // ============================================================================
 

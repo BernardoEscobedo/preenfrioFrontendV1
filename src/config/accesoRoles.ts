@@ -34,3 +34,15 @@ export const rutaPermitida = (idRole: number | undefined | null, ruta: string) =
 /** Primera pantalla del rol restringido (a donde cae al iniciar sesión). */
 export const inicioDelRol = (idRole: number | undefined | null) =>
     RUTAS_POR_ROL[Number(idRole)]?.[0] ?? "/";
+
+// ----------------------------------------------------------------------------
+// PRODUCCIÓN · quién sube la producción del día
+// ----------------------------------------------------------------------------
+// Los coordinadores de transporte NO importan el Excel: solo asignan
+// preenfrío (o la dejan sin preenfrío para despacho directo).
+// El backend aplica la misma regla (produccionImportacion.route.js).
+
+export const ROLES_SIN_IMPORTAR = [5, 6, 7];
+
+export const puedeImportarProduccion = (idRole: number | undefined | null) =>
+    !ROLES_SIN_IMPORTAR.includes(Number(idRole));

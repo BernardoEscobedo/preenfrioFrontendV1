@@ -7,6 +7,7 @@ import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
 import { ROLES, tieneRol } from "../config/permissions";
+import { puedeImportarProduccion } from "../config/accesoRoles";
 import { mensajeError } from "../api/axios";
 import * as produccionService from "../services/produccion.service";
 import { semanaActual } from "../utils/excelProduccion";
@@ -22,7 +23,9 @@ import "../styles/produccion.css";
 // ============================================================================
 //   Plan               operativo+   lo que se va a recibir
 //   Importar Excel     coordinador+ carga la producción del día (sin cámara)
+//                      · NO los coordinadores de transporte (5, 6 y 7)
 //   Asignar preenfrío  coordinador+ decide la cámara de cada línea
+//                      (o la deja sin preenfrío para despacho directo)
 //
 // Un supervisor solo ve el plan de SUS cámaras (lo recorta el backend), así
 // que lo que todavía no tiene preenfrío no le aparece.
@@ -36,6 +39,7 @@ export default function Produccion() {
     const { usuario } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
     const esCoordinador = tieneRol(usuario, ROLES.COORDINADOR);
+    const puedeImportar = esCoordinador && puedeImportarProduccion(usuario?.id_role);
 
     const [pestana, setPestana] = useState<Pestana>("plan");
     const [semana, setSemana] = useState<number | null>(semanaActual());
@@ -103,31 +107,31 @@ export default function Produccion() {
                 >
                     <ClipboardList size={16} /> Plan
                 </button>
+                {puedeImportar && (
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pestana === "importar"}
+                        className={pestana === "importar" ? "activo" : ""}
+                        onClick={() => setPestana("importar")}
+                    >
+                        <FileSpreadsheet size={16} /> Importar Excel
+                    </button>
+                )}
                 {esCoordinador && (
-                    <>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={pestana === "importar"}
-                            className={pestana === "importar" ? "activo" : ""}
-                            onClick={() => setPestana("importar")}
-                        >
-                            <FileSpreadsheet size={16} /> Importar Excel
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={pestana === "asignar"}
-                            className={pestana === "asignar" ? "activo" : ""}
-                            onClick={() => setPestana("asignar")}
-                        >
-                            <Snowflake size={16} /> Asignar preenfrío
-                        </button>
-                    </>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pestana === "asignar"}
+                        className={pestana === "asignar" ? "activo" : ""}
+                        onClick={() => setPestana("asignar")}
+                    >
+                        <Snowflake size={16} /> Asignar preenfrío
+                    </button>
                 )}
             </div>
 
-            {pestana === "importar" && esCoordinador && (
+            {pestana === "importar" && puedeImportar && (
                 <ImportarProduccion
                     mostrar={mostrar}
                     onImportado={() => {
@@ -212,7 +216,7 @@ export default function Produccion() {
                                         ? "Nada coincide con la búsqueda."
                                         : `No hay producción${semana ? ` en la semana ${semana}` : ""}.`}
                                 </p>
-                                {esCoordinador && !buscar && (
+                                {puedeImportar && !buscar && (
                                     <button
                                         type="button"
                                         className="boton boton--primario boton--auto"
