@@ -110,7 +110,7 @@ export interface CatalogosCorreccion {
     cedis: { id_cc: number; cliente: string; cedis: string; acronimo: string }[];
 }
 
-/** Producción sin preenfrío asignado. */
+/** Producción sin cámara asignada. */
 export interface ProduccionSinCamara {
     id_produccion: number;
     semana: number;
@@ -132,9 +132,15 @@ export interface ProduccionSinCamara {
     acronimo_cc: string;
 }
 
+/**
+ * Cámara a la que se le puede asignar producción.
+ * tipo_camara: 1 preenfrío · 2 conservación.
+ * (Se conserva el nombre CamaraPreenfrio para no romper los imports.)
+ */
 export interface CamaraPreenfrio {
     id_camara: number;
     nombre_camara: string;
+    tipo_camara?: number;
     ubicacion: string;
     capacidad_max_tarimas: number;
     tarimas_ocupadas: number | string;
@@ -167,4 +173,6 @@ export interface Produccion {
     estado: number;
     estado_texto: string;
     comentarios: string | null;
+    cajas_recibidas?: number | string;
+    tarimas_recibidas?: number | string;
 }

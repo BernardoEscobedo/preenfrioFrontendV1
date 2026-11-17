@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, RefreshCw, Snowflake, X } from "lucide-react";
+import { ArrowRightLeft, RefreshCw, Snowflake, Warehouse, X } from "lucide-react";
 import ModalConfirmar from "../ui/ModalConfirmar";
 import { mensajeError } from "../../api/axios";
 import * as produccionService from "../../services/produccion.service";
@@ -8,18 +8,21 @@ import type { TipoAviso } from "../../hooks/useAvisos";
 import type { CamaraPreenfrio, Produccion, ProduccionSinCamara } from "../../types/produccion";
 
 // ============================================================================
-// ASIGNAR PREENFRÍO · coordinador+
+// ASIGNAR CÁMARA · coordinador+
 // ============================================================================
+// Las cámaras se ofrecen en dos grupos: PREENFRÍOS y CONSERVACIONES. Lo que
+// no se asigna a una cámara sale directo de finca. La fruta asignada a una
+// conservación se recibe en Recepciones igual que la de preenfrío.
+//
 // Dos vistas:
 //
-//   Sin preenfrío   producción sin cámara. Se seleccionan líneas y se mandan
-//                   a un preenfrío; lo que no se asigna no pasa por preenfrío
-//                   (CEDA o McAllen directo, por ejemplo).
+//   Sin cámara      producción sin cámara. Se seleccionan líneas y se mandan
+//                   a un preenfrío o a una conservación.
 //
-//   Asignados       producción que ya tiene preenfrío y no se ha recibido
-//                   completa. Se seleccionan y se CAMBIAN a otro preenfrío
-//                   (Nelly → Fortaleza por disponibilidad) o a "sin
-//                   preenfrío".
+//   Asignados       producción que ya tiene cámara y no se ha recibido
+//                   completa. Se seleccionan y se CAMBIAN a otra cámara
+//                   (Nelly → Fortaleza, o preenfrío → conservación) o a
+//                   "sin cámara" (directo de finca).
 //                     · Nada recibido      → cambia todo
 //                     · Recepción parcial  → cambia lo que falta por llegar;
 //                                            lo recibido se queda en su cámara
@@ -117,6 +120,9 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
     const cajas = elegidas.reduce((s, p) => s + num(p.cajas_procesadas) - num(p.cajas_recibidas), 0);
     const parciales = elegidas.filter((p) => num(p.cajas_recibidas) > 0).length;
 
+    const preenfrios = camaras.filter((c) => Number(c.tipo_camara ?? 1) === 1);
+    const conservaciones = camaras.filter((c) => Number(c.tipo_camara) === 2);
+
     const camara = camaras.find((c) => String(c.id_camara) === destino);
     const aSinPreenfrio = destino === SIN_PREENFRIO;
     const excede = Boolean(camara && tarimas > camara.capacidad_max_tarimas);
@@ -170,7 +176,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                 errores.push(`${p.codigo_lote ?? p.id_produccion}: ${mensajeError(e)}`);
             }
         }
-        const nombre = aSinPreenfrio ? "sin preenfrío" : camara?.nombre_camara ?? "";
+        const nombre = aSinPreenfrio ? "sin cámara (directo de finca)" : camara?.nombre_camara ?? "";
         if (ok) mostrar("exito", `${ok} línea(s) cambiadas a ${nombre}`);
         errores.forEach((m) => mostrar("error", m));
         terminar();
@@ -184,7 +190,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
             <section className="asignacion__camaras">
                 {camaras.map((c) => (
                     <div key={c.id_camara} className={`mini-kpi ${c.en_mantenimiento ? "mini-kpi--gris" : ""}`}>
-                        <Snowflake size={22} />
+                        {Number(c.tipo_camara) === 2 ? <Warehouse size={22} /> : <Snowflake size={22} />}
                         <div>
                             <strong>
                                 {num(c.tarimas_ocupadas)}/{c.capacidad_max_tarimas}
@@ -205,7 +211,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
             <section className="panel">
                 <div className="segmentado" role="tablist" style={{ alignSelf: "flex-start", marginBottom: 12 }}>
                     <button type="button" role="tab" aria-selected={vista === "sin"} className={vista === "sin" ? "activo" : ""} onClick={() => cambiarVista("sin")}>
-                        <Snowflake size={16} /> Sin preenfrío <span>{sinCamara.length}</span>
+                        <Snowflake size={16} /> Sin cámara <span>{sinCamara.length}</span>
                     </button>
                     <button
                         type="button"
@@ -214,7 +220,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                         className={vista === "asignados" ? "activo" : ""}
                         onClick={() => cambiarVista("asignados")}
                     >
-                        <ArrowRightLeft size={16} /> Cambiar preenfrío <span>{asignados.length}</span>
+                        <ArrowRightLeft size={16} /> Cambiar cámara <span>{asignados.length}</span>
                     </button>
                 </div>
 
@@ -231,8 +237,8 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                         placeholder="Buscar lote, finca, destino o SKU…"
                     />
                     {vista === "asignados" && (
-                        <select className="selector" value={filtroCamara} onChange={(e) => setFiltroCamara(e.target.value)} aria-label="Preenfrío actual">
-                            <option value="">Todos los preenfríos</option>
+                        <select className="selector" value={filtroCamara} onChange={(e) => setFiltroCamara(e.target.value)} aria-label="Cámara actual">
+                            <option value="">Todas las cámaras</option>
                             {camaras.map((c) => (
                                 <option key={c.id_camara} value={c.id_camara}>
                                     Hoy en {c.nombre_camara}
@@ -240,15 +246,29 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                             ))}
                         </select>
                     )}
-                    <select className="selector" value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Preenfrío destino">
+                    <select className="selector" value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Cámara destino">
                         <option value="">{vista === "sin" ? "Asignar a…" : "Cambiar a…"}</option>
-                        {camaras.map((c) => (
-                            <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
-                                {c.nombre_camara} ({c.capacidad_max_tarimas} tar/ciclo)
-                                {c.en_mantenimiento ? " · en mantenimiento" : ""}
-                            </option>
-                        ))}
-                        {vista === "asignados" && <option value={SIN_PREENFRIO}>Sin preenfrío (directo)</option>}
+                        {preenfrios.length > 0 && (
+                            <optgroup label="Preenfríos">
+                                {preenfrios.map((c) => (
+                                    <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
+                                        {c.nombre_camara} ({c.capacidad_max_tarimas} tar/ciclo)
+                                        {c.en_mantenimiento ? " · en mantenimiento" : ""}
+                                    </option>
+                                ))}
+                            </optgroup>
+                        )}
+                        {conservaciones.length > 0 && (
+                            <optgroup label="Conservaciones">
+                                {conservaciones.map((c) => (
+                                    <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
+                                        {c.nombre_camara} ({num(c.tarimas_ocupadas)}/{c.capacidad_max_tarimas} tar)
+                                        {c.en_mantenimiento ? " · en mantenimiento" : ""}
+                                    </option>
+                                ))}
+                            </optgroup>
+                        )}
+                        {vista === "asignados" && <option value={SIN_PREENFRIO}>Sin cámara (directo de finca)</option>}
                     </select>
                     <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={() => setConfirmando(true)}>
                         {textoBoton}
@@ -275,7 +295,9 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                         )}
                         {excede && camara && (
                             <span className="chip chip--ambar">
-                                {camara.nombre_camara} recibe {camara.capacidad_max_tarimas} por ciclo: el resto irá a cola
+                                {Number(camara.tipo_camara) === 2
+                                    ? `${camara.nombre_camara} tiene capacidad de ${camara.capacidad_max_tarimas} tarimas: el resto irá a cola`
+                                    : `${camara.nombre_camara} recibe ${camara.capacidad_max_tarimas} por ciclo: el resto irá a cola`}
                             </span>
                         )}
                         {fecha && (
@@ -288,7 +310,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
 
                 <p className="importacion__nota">
                     {vista === "sin"
-                        ? "Lo que no se asigne a una cámara no pasa por preenfrío."
+                        ? "Asigna a un preenfrío o a una conservación. Lo que no se asigne a una cámara sale directo de finca."
                         : "El cambio aplica a lo que falta por llegar. Lo ya recibido se queda en su cámara; para moverlo usa Movimientos."}
                 </p>
 
@@ -306,7 +328,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                             {buscar || filtroCamara
                                 ? "Nada coincide con la búsqueda."
                                 : vista === "sin"
-                                    ? "No hay producción sin preenfrío asignado."
+                                    ? "No hay producción sin cámara asignada."
                                     : "No hay producción asignada pendiente de recibir."}
                         </p>
                     </div>
@@ -323,7 +345,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                                     <th>Empaque / Entrega</th>
                                     <th>Destino</th>
                                     <th>SKU</th>
-                                    {vista === "asignados" && <th>Preenfrío actual</th>}
+                                    {vista === "asignados" && <th>Cámara actual</th>}
                                     <th>Cajas / Tarimas</th>
                                 </tr>
                             </thead>
@@ -378,7 +400,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                                                 </div>
                                             </td>
                                             {vista === "asignados" && (
-                                                <td data-etiqueta="Preenfrío">
+                                                <td data-etiqueta="Cámara">
                                                     <div className="celda-doble">
                                                         <span>{p.nombre_camara}</span>
                                                         {recibidas > 0 && <small>Parcial: {recibidas} cj recibidas</small>}
@@ -403,7 +425,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                         vista === "sin"
                             ? `Asignar a ${camara?.nombre_camara}`
                             : aSinPreenfrio
-                                ? "Quitar el preenfrío"
+                                ? "Quitar la cámara"
                                 : `Cambiar a ${camara?.nombre_camara}`
                     }
                     etiquetaConfirmar={vista === "sin" ? "Asignar" : "Cambiar"}
@@ -414,7 +436,10 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                                 {seleccion.size} línea(s): <strong>{cajas} cajas</strong> y <strong>{tarimas} tarimas</strong>
                                 {vista === "asignados" ? " por llegar" : ""}.
                             </p>
-                            {aSinPreenfrio && <p className="modal__advertencia">Esa fruta irá directo, sin pasar por preenfrío.</p>}
+                            {aSinPreenfrio && <p className="modal__advertencia">Esa fruta saldrá directo de finca, sin pasar por cámara.</p>}
+                            {camara && Number(camara.tipo_camara) === 2 && (
+                                <p>Va a conservación: se recibe en Recepciones igual que la de preenfrío.</p>
+                            )}
                             {yaEnDestino > 0 && <p>{yaEnDestino} línea(s) ya están en {camara?.nombre_camara}: se quedan igual.</p>}
                             {parciales > 0 && (
                                 <p className="modal__advertencia">
@@ -424,7 +449,8 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                             )}
                             {excede && camara && (
                                 <p className="modal__advertencia">
-                                    {camara.nombre_camara} recibe {camara.capacidad_max_tarimas} tarimas por ciclo: lo demás esperará en su cola
+                                    {camara.nombre_camara} recibe {camara.capacidad_max_tarimas} tarimas
+                                    {Number(camara.tipo_camara) === 2 ? "" : " por ciclo"}: lo demás esperará en su cola
                                     al recibirse.
                                 </p>
                             )}
