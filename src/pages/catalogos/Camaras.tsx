@@ -21,6 +21,7 @@ import { mensajeError } from "../../api/axios";
 import { claveSitio, etiquetaSitio } from "../../utils/sitios";
 import * as camarasService from "../../services/camaras.service";
 import { TIPO_CAMARA } from "../../types/camara";
+import { nombreZona } from "../../types/zona";
 import type { Camara, OcupacionCamara } from "../../types/camara";
 import "../../styles/crud.css";
 import "../../styles/usuarios.css";
@@ -35,6 +36,9 @@ import "../../styles/camaras.css";
 // Las cámaras se muestran agrupadas por preenfrío (Nelly, Fortaleza…), con
 // el mismo criterio del dashboard. Cada tarjeta trae la ocupación actual del
 // tablero, para que al editar la capacidad se vea cuánto hay dentro.
+//
+// Cada cámara pertenece a una ZONA (Chiapas, Colima, Tabasco): el backend
+// ya trae solo las de la zona del usuario.
 //
 // Una cámara solo se da de baja VACÍA y sin pendientes: el backend lo
 // verifica y el modal muestra lo que falte resolver.
@@ -116,7 +120,7 @@ export default function Camaras() {
             if (filtro === "operativas" && Number(c.estado) !== 1) continue;
             if (filtro === "baja" && Number(c.estado) !== 0) continue;
             if (filtroTipo && Number(c.tipo_camara) !== filtroTipo) continue;
-            if (texto && !normalizar(`${c.nombre_camara} ${c.ubicacion}`).includes(texto)) continue;
+            if (texto && !normalizar(`${c.nombre_camara} ${c.ubicacion} ${c.nombre_zona ?? ""}`).includes(texto)) continue;
 
             const clave = claveSitio(c.nombre_camara, c.ubicacion);
             mapa.set(clave, [...(mapa.get(clave) ?? []), c]);
@@ -208,7 +212,7 @@ export default function Camaras() {
                             type="search"
                             value={busqueda}
                             onChange={(e) => setBusqueda(e.target.value)}
-                            placeholder="Buscar por nombre o ubicación…"
+                            placeholder="Buscar por nombre, ubicación o zona…"
                         />
                     </label>
 
@@ -297,7 +301,9 @@ export default function Camaras() {
                             <section key={g.clave} className="sitio">
                                 <h3 className="sitio__titulo">
                                     {g.etiqueta}
-                                    <span>{g.camaras[0]?.ubicacion}</span>
+                                    <span>
+                                        {g.camaras[0]?.ubicacion} · {nombreZona(g.camaras[0]?.nombre_zona)}
+                                    </span>
                                 </h3>
 
                                 <div className="sitio__camaras">

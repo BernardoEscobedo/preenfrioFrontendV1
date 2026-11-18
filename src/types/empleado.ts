@@ -4,19 +4,17 @@
 // Reflejan lo que devuelve GET /empleados/empleados (empleados.model.js →
 // getEmpleados): la fila del empleado más su cuenta, si tiene.
 //
-// ZONA: CHIAPAS, COLIMA o TABASCO. Decide qué producción, recepciones y
-// despachos ve su usuario (admin, gerente y analista ven todas).
+// ZONA: id_zona del catálogo zonas. Decide qué producción, recepciones,
+// despachos y cámaras ve su usuario (admin, gerente y analista ven todas).
 // ============================================================================
-
-export const ZONAS_EMPLEADO = ["CHIAPAS", "COLIMA", "TABASCO"] as const;
-export type ZonaEmpleado = (typeof ZONAS_EMPLEADO)[number];
 
 export interface Empleado {
     id_empleado: number;
     nombre: string;
     apellidos: string;
     turno: string;
-    zona: string;
+    id_zona: number | null;
+    nombre_zona: string | null;
     estado: number;                 // 1 activo · 0 dado de baja
     tiene_usuario: boolean;
     id_usuario: number | null;
@@ -29,7 +27,7 @@ export interface EmpleadoForm {
     nombre: string;
     apellidos: string;
     turno: string;
-    zona: string;
+    id_zona: number;
 }
 
 /** Respuesta de PATCH /bajas/empleados/:id y /reactivar */

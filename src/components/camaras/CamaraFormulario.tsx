@@ -1,10 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Snowflake, Warehouse } from "lucide-react";
 import Modal from "../ui/Modal";
 import { mensajeError } from "../../api/axios";
 import { claveSitio, etiquetaSitio } from "../../utils/sitios";
 import * as camarasService from "../../services/camaras.service";
+import * as zonasService from "../../services/zonas.service";
+import { nombreZona } from "../../types/zona";
+import type { Zona } from "../../types/zona";
 import { CAJAS_POR_TARIMA, TIPO_CAMARA } from "../../types/camara";
 import type { Camara, CamaraForm, OcupacionCamara } from "../../types/camara";
 
@@ -23,6 +26,7 @@ import type { Camara, CamaraForm, OcupacionCamara } from "../../types/camara";
 //   · tarimas  entero > 0
 //   · cajas    entero ≥ 0; si no es 0, al menos una por tarima
 //   · bloques  entero ≥ 0
+//   · zona     obligatoria: decide qué usuarios ven la cámara
 //   · al editar, la capacidad no puede quedar por debajo de lo que ya hay
 //     dentro
 // ============================================================================
@@ -45,6 +49,12 @@ export default function CamaraFormulario({ camara, existentes, ocupacion, onGuar
     const [nombre, setNombre] = useState(camara?.nombre_camara ?? "");
     const [tipo, setTipo] = useState<number>(camara ? Number(camara.tipo_camara) : 1);
     const [ubicacion, setUbicacion] = useState(camara?.ubicacion ?? "");
+    const [idZona, setIdZona] = useState(camara?.id_zona ? String(camara.id_zona) : "");
+    const [zonas, setZonas] = useState<Zona[]>([]);
+
+    useEffect(() => {
+        zonasService.getZonas().then(setZonas).catch(() => setZonas([]));
+    }, []);
     const [tarimas, setTarimas] = useState(camara ? String(camara.capacidad_max_tarimas) : "");
     const [cajas, setCajas] = useState(camara ? String(camara.capacidad_max_cajas) : "");
     const [bloques, setBloques] = useState(camara ? String(camara.capacidad_max_bloques) : "0");
@@ -103,6 +113,8 @@ export default function CamaraFormulario({ camara, existentes, ocupacion, onGuar
         const c = entero(cajas);
         const b = entero(bloques);
 
+        if (!idZona) nuevos.id_zona = "Elige la zona";
+
         if (!Number.isInteger(t) || t <= 0) nuevos.capacidad_max_tarimas = "Debe ser un entero mayor a 0";
         else if (ocupacion && t < ocupacion.tarimas_ocupadas)
             nuevos.capacidad_max_tarimas = `Tiene ${ocupacion.tarimas_ocupadas} tarima(s) dentro: no puede ser menor`;
@@ -127,6 +139,7 @@ export default function CamaraFormulario({ camara, existentes, ocupacion, onGuar
             nombre_camara: nombre,
             tipo_camara: tipo,
             ubicacion,
+            id_zona: Number(idZona),
             capacidad_max_tarimas: Number(tarimas),
             capacidad_max_cajas: Number(cajas),
             capacidad_max_bloques: Number(bloques)
@@ -245,8 +258,35 @@ export default function CamaraFormulario({ camara, existentes, ocupacion, onGuar
                     )}
                 </label>
 
+                {/* Zona */}
+                <label className={`campo ${errores.id_zona ? "campo--error" : ""}`}>
+                    <span>
+                        Zona <em className="campo__requerido">*</em>
+                    </span>
+                    <select
+                        value={idZona}
+                        onChange={(e) => {
+                            setIdZona(e.target.value);
+                            limpiarError("id_zona");
+                        }}
+                        disabled={enviando}
+                    >
+                        <option value="">Selecciona…</option>
+                        {zonas.map((z) => (
+                            <option key={z.id_zona} value={z.id_zona}>
+                                {nombreZona(z.nombre)}
+                            </option>
+                        ))}
+                    </select>
+                    {errores.id_zona ? (
+                        <small className="campo__mensaje">{errores.id_zona}</small>
+                    ) : (
+                        <small className="campo__ayuda">Solo la verán los usuarios de esa zona.</small>
+                    )}
+                </label>
+
                 {/* Ubicación */}
-                <label className={`campo campo--completo ${errores.ubicacion ? "campo--error" : ""}`}>
+                <label className={`campo ${errores.ubicacion ? "campo--error" : ""}`}>
                     <span>
                         Ubicación <em className="campo__requerido">*</em>
                     </span>

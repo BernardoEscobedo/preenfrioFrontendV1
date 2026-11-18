@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Modal from "../ui/Modal";
 import { mensajeError } from "../../api/axios";
 import * as empleadosService from "../../services/empleados.service";
-import { ZONAS_EMPLEADO } from "../../types/empleado";
+import * as zonasService from "../../services/zonas.service";
+import { nombreZona } from "../../types/zona";
+import type { Zona } from "../../types/zona";
 import type { Empleado, EmpleadoForm } from "../../types/empleado";
 
 // ============================================================================
@@ -17,8 +19,8 @@ import type { Empleado, EmpleadoForm } from "../../types/empleado";
 // Turno es texto libre con sugerencias (datalist) para que no terminen
 // "MATUTINO", "Matutino" y "matutino" como tres turnos distintos.
 //
-// ZONA es un combo cerrado: CHIAPAS, COLIMA o TABASCO. Decide qué producción
-// ve el usuario del empleado, así que no puede ser texto libre.
+// ZONA es un combo del catálogo de zonas. Decide qué producción, recepciones,
+// despachos y cámaras ve el usuario del empleado.
 // ============================================================================
 
 type CampoTexto = "nombre" | "apellidos" | "turno";
@@ -30,14 +32,6 @@ const CAMPOS: { campo: CampoTexto; etiqueta: string; max: number; placeholder: s
     { campo: "turno", etiqueta: "Turno", max: 60, placeholder: "Ej. MATUTINO" }
 ];
 
-const NOMBRE_ZONA: Record<string, string> = { CHIAPAS: "Chiapas", COLIMA: "Colima", TABASCO: "Tabasco" };
-
-/** Lleva un texto viejo ("TAPACHULA, CHIAPAS") a una de las tres zonas. */
-const zonaInicial = (z: string | undefined) => {
-    const t = (z ?? "").toUpperCase();
-    return ZONAS_EMPLEADO.find((zona) => t.includes(zona)) ?? "";
-};
-
 interface Props {
     empleado: Empleado | null;
     turnos: string[];
@@ -48,15 +42,20 @@ interface Props {
 export default function EmpleadoFormulario({ empleado, turnos, onGuardado, onCerrar }: Props) {
     const esEdicion = empleado !== null;
 
-    const [form, setForm] = useState<EmpleadoForm>({
+    const [form, setForm] = useState({
         nombre: empleado?.nombre ?? "",
         apellidos: empleado?.apellidos ?? "",
         turno: empleado?.turno ?? "",
-        zona: zonaInicial(empleado?.zona)
+        id_zona: empleado?.id_zona ? String(empleado.id_zona) : ""
     });
+    const [zonas, setZonas] = useState<Zona[]>([]);
     const [errores, setErrores] = useState<Partial<Record<Campo, string>>>({});
     const [errorGeneral, setErrorGeneral] = useState("");
     const [enviando, setEnviando] = useState(false);
+
+    useEffect(() => {
+        zonasService.getZonas().then(setZonas).catch(() => setZonas([]));
+    }, []);
 
     const cambiar = (campo: Campo, valor: string) => {
         setForm((f) => ({ ...f, [campo]: valor }));
@@ -70,9 +69,7 @@ export default function EmpleadoFormulario({ empleado, turnos, onGuardado, onCer
             if (!valor) nuevos[campo] = `${etiqueta} es obligatorio`;
             else if (valor.length > max) nuevos[campo] = `Máximo ${max} caracteres`;
         }
-        if (!ZONAS_EMPLEADO.includes(form.zona as (typeof ZONAS_EMPLEADO)[number])) {
-            nuevos.zona = "Elige la zona";
-        }
+        if (!form.id_zona) nuevos.id_zona = "Elige la zona";
         setErrores(nuevos);
         return Object.keys(nuevos).length === 0;
     };
@@ -82,13 +79,20 @@ export default function EmpleadoFormulario({ empleado, turnos, onGuardado, onCer
         setErrorGeneral("");
         if (!validar()) return;
 
+        const datos: EmpleadoForm = {
+            nombre: form.nombre,
+            apellidos: form.apellidos,
+            turno: form.turno,
+            id_zona: Number(form.id_zona)
+        };
+
         setEnviando(true);
         try {
             if (esEdicion) {
-                await empleadosService.actualizarEmpleado(empleado.id_empleado, form);
+                await empleadosService.actualizarEmpleado(empleado.id_empleado, datos);
                 onGuardado("Empleado actualizado correctamente");
             } else {
-                await empleadosService.crearEmpleado(form);
+                await empleadosService.crearEmpleado(datos);
                 onGuardado("Empleado registrado correctamente");
             }
         } catch (err) {
@@ -97,7 +101,9 @@ export default function EmpleadoFormulario({ empleado, turnos, onGuardado, onCer
         }
     };
 
-    const cambioDeZona = esEdicion && empleado.tiene_usuario && zonaInicial(empleado.zona) !== form.zona && form.zona !== "";
+    const zonaNueva = zonas.find((z) => String(z.id_zona) === form.id_zona);
+    const cambioDeZona =
+        esEdicion && empleado.tiene_usuario && form.id_zona !== "" && String(empleado.id_zona ?? "") !== form.id_zona;
 
     return (
         <Modal
@@ -150,19 +156,19 @@ export default function EmpleadoFormulario({ empleado, turnos, onGuardado, onCer
                     </label>
                 ))}
 
-                <label className={`campo ${errores.zona ? "campo--error" : ""}`}>
+                <label className={`campo ${errores.id_zona ? "campo--error" : ""}`}>
                     <span>
                         Zona <em className="campo__requerido">*</em>
                     </span>
-                    <select value={form.zona} onChange={(e) => cambiar("zona", e.target.value)} disabled={enviando}>
+                    <select value={form.id_zona} onChange={(e) => cambiar("id_zona", e.target.value)} disabled={enviando}>
                         <option value="">Selecciona…</option>
-                        {ZONAS_EMPLEADO.map((z) => (
-                            <option key={z} value={z}>
-                                {NOMBRE_ZONA[z]}
+                        {zonas.map((z) => (
+                            <option key={z.id_zona} value={z.id_zona}>
+                                {nombreZona(z.nombre)}
                             </option>
                         ))}
                     </select>
-                    {errores.zona && <small className="campo__mensaje">{errores.zona}</small>}
+                    {errores.id_zona && <small className="campo__mensaje">{errores.id_zona}</small>}
                 </label>
             </form>
 
@@ -174,8 +180,8 @@ export default function EmpleadoFormulario({ empleado, turnos, onGuardado, onCer
             )}
             {cambioDeZona && (
                 <p className="modal__advertencia">
-                    Al cambiar la zona, la cuenta <strong>{empleado.usuario}</strong> dejará de ver la producción de{" "}
-                    {NOMBRE_ZONA[zonaInicial(empleado.zona)] ?? "su zona anterior"} y verá la de {NOMBRE_ZONA[form.zona]}.
+                    Al cambiar la zona, la cuenta <strong>{empleado.usuario}</strong> dejará de ver lo de{" "}
+                    {nombreZona(empleado.nombre_zona)} y verá lo de {nombreZona(zonaNueva?.nombre)}.
                 </p>
             )}
         </Modal>

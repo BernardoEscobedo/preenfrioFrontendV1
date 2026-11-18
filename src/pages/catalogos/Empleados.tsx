@@ -9,6 +9,7 @@ import { useAuth } from "../../context/AuthContext";
 import { ROLES, tieneRol } from "../../config/permissions";
 import { mensajeError } from "../../api/axios";
 import * as empleadosService from "../../services/empleados.service";
+import { nombreZona } from "../../types/zona";
 import type { Empleado } from "../../types/empleado";
 import "../../styles/crud.css";
 
@@ -21,16 +22,14 @@ import "../../styles/crud.css";
 // No hay botón de eliminar: el borrado físico se retiró en la v3.0 porque
 // recepciones, movimientos y pulpeos guardan quién los registró.
 //
-// La ZONA (Chiapas / Colima / Tabasco) decide qué producción ve el usuario
-// del empleado. Se elige de un combo cerrado en el formulario.
+// La ZONA (catálogo zonas) decide qué ve el usuario del empleado. Se elige
+// de un combo en el formulario.
 // ============================================================================
 
 type FiltroEstado = "activos" | "bajas" | "todos";
 type AccionEstado = { tipo: "baja" | "reactivar"; empleado: Empleado } | null;
 
 const TURNOS_BASE = ["MATUTINO", "VESPERTINO", "NOCTURNO", "MIXTO"];
-
-const NOMBRE_ZONA: Record<string, string> = { CHIAPAS: "Chiapas", COLIMA: "Colima", TABASCO: "Tabasco" };
 
 /** Sin acentos y en minúsculas: "Peña" encuentra "PENA" y viceversa. */
 const normalizar = (t: string) =>
@@ -93,7 +92,7 @@ export default function Empleados() {
             if (filtro === "bajas" && Number(e.estado) !== 0) return false;
             if (!texto) return true;
             return normalizar(
-                [e.nombre, e.apellidos, e.turno, e.zona, e.usuario ?? ""].join(" ")
+                [e.nombre, e.apellidos, e.turno, e.nombre_zona ?? "", e.usuario ?? ""].join(" ")
             ).includes(texto);
         });
     }, [empleados, busqueda, filtro]);
@@ -269,7 +268,13 @@ export default function Empleados() {
                                                 </div>
                                             </td>
                                             <td data-etiqueta="Turno">{e.turno}</td>
-                                            <td data-etiqueta="Zona">{NOMBRE_ZONA[e.zona] ?? e.zona}</td>
+                                            <td data-etiqueta="Zona">
+                                                {e.id_zona ? (
+                                                    nombreZona(e.nombre_zona)
+                                                ) : (
+                                                    <span className="chip chip--ambar">Sin zona</span>
+                                                )}
+                                            </td>
                                             <td data-etiqueta="Cuenta">
                                                 {e.tiene_usuario ? (
                                                     <span className="chip chip--azul">{e.usuario}</span>
