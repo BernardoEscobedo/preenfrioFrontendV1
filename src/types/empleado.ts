@@ -3,7 +3,13 @@
 // ============================================================================
 // Reflejan lo que devuelve GET /empleados/empleados (empleados.model.js →
 // getEmpleados): la fila del empleado más su cuenta, si tiene.
+//
+// ZONA: CHIAPAS, COLIMA o TABASCO. Decide qué producción, recepciones y
+// despachos ve su usuario (admin, gerente y analista ven todas).
 // ============================================================================
+
+export const ZONAS_EMPLEADO = ["CHIAPAS", "COLIMA", "TABASCO"] as const;
+export type ZonaEmpleado = (typeof ZONAS_EMPLEADO)[number];
 
 export interface Empleado {
     id_empleado: number;

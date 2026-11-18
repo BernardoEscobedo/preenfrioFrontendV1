@@ -20,13 +20,17 @@ import "../../styles/crud.css";
 //
 // No hay botón de eliminar: el borrado físico se retiró en la v3.0 porque
 // recepciones, movimientos y pulpeos guardan quién los registró.
+//
+// La ZONA (Chiapas / Colima / Tabasco) decide qué producción ve el usuario
+// del empleado. Se elige de un combo cerrado en el formulario.
 // ============================================================================
 
 type FiltroEstado = "activos" | "bajas" | "todos";
-
 type AccionEstado = { tipo: "baja" | "reactivar"; empleado: Empleado } | null;
 
 const TURNOS_BASE = ["MATUTINO", "VESPERTINO", "NOCTURNO", "MIXTO"];
+
+const NOMBRE_ZONA: Record<string, string> = { CHIAPAS: "Chiapas", COLIMA: "Colima", TABASCO: "Tabasco" };
 
 /** Sin acentos y en minúsculas: "Peña" encuentra "PENA" y viceversa. */
 const normalizar = (t: string) =>
@@ -84,12 +88,10 @@ export default function Empleados() {
 
     const visibles = useMemo(() => {
         const texto = normalizar(busqueda.trim());
-
         return empleados.filter((e) => {
             if (filtro === "activos" && Number(e.estado) !== 1) return false;
             if (filtro === "bajas" && Number(e.estado) !== 0) return false;
             if (!texto) return true;
-
             return normalizar(
                 [e.nombre, e.apellidos, e.turno, e.zona, e.usuario ?? ""].join(" ")
             ).includes(texto);
@@ -100,7 +102,6 @@ export default function Empleados() {
         () => valoresUnicos([...TURNOS_BASE, ...empleados.map((e) => e.turno)]),
         [empleados]
     );
-    const zonas = useMemo(() => valoresUnicos(empleados.map((e) => e.zona)), [empleados]);
 
     // ---- Acciones ----
     const alGuardar = (mensaje: string) => {
@@ -111,8 +112,8 @@ export default function Empleados() {
 
     const confirmarEstado = async (motivo: string) => {
         if (!accionEstado) return;
-
         const { tipo, empleado } = accionEstado;
+
         const respuesta =
             tipo === "baja"
                 ? await empleadosService.darDeBaja(empleado.id_empleado, motivo)
@@ -268,7 +269,7 @@ export default function Empleados() {
                                                 </div>
                                             </td>
                                             <td data-etiqueta="Turno">{e.turno}</td>
-                                            <td data-etiqueta="Zona">{e.zona}</td>
+                                            <td data-etiqueta="Zona">{NOMBRE_ZONA[e.zona] ?? e.zona}</td>
                                             <td data-etiqueta="Cuenta">
                                                 {e.tiene_usuario ? (
                                                     <span className="chip chip--azul">{e.usuario}</span>
@@ -291,7 +292,6 @@ export default function Empleados() {
                                                 >
                                                     <Pencil size={18} />
                                                 </button>
-
                                                 {esAdmin &&
                                                     (activo ? (
                                                         <button
@@ -336,7 +336,6 @@ export default function Empleados() {
                 <EmpleadoFormulario
                     empleado={formulario}
                     turnos={turnos}
-                    zonas={zonas}
                     onGuardado={alGuardar}
                     onCerrar={() => setFormulario(undefined)}
                 />
