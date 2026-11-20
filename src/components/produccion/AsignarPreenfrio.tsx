@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRightLeft, RefreshCw, Snowflake, Warehouse, X } from "lucide-react";
+import { ArrowRightLeft, RefreshCw, Snowflake, Truck, Warehouse, X } from "lucide-react";
 import ModalConfirmar from "../ui/ModalConfirmar";
 import { mensajeError } from "../../api/axios";
 import * as produccionService from "../../services/produccion.service";
+import * as fleteService from "../../services/fletePlaneado.service";
+import PlanearFleteColima from "./PlanearFleteColima";
 import { fechaCorta, normalizar } from "../../utils/formato";
 import type { TipoAviso } from "../../hooks/useAvisos";
 import type { CamaraPreenfrio, Produccion, ProduccionSinCamara } from "../../types/produccion";
+import type { CatalogosFlete } from "../../types/fletePlaneado";
 
 // ============================================================================
 // ASIGNAR CÁMARA · coordinador+
@@ -31,9 +34,14 @@ import type { CamaraPreenfrio, Produccion, ProduccionSinCamara } from "../../typ
 //
 // La capacidad se muestra para decidir, no bloquea: lo que no quepa en el
 // ciclo esperará en la cola de esa cámara al recibirse.
+//
+//   Flete Colima    (solo admin y coordinadores de preenfríos / transporte
+//                   Colima) junta líneas del mismo CEDIS y les planea el
+//                   flete en borrador: la OC es el id_flete. La pestaña
+//                   solo aparece si el backend deja leer sus catálogos.
 // ============================================================================
 
-type Vista = "sin" | "asignados";
+type Vista = "sin" | "asignados" | "fletes";
 
 /** Línea de la tabla: común a las dos vistas */
 type Linea = ProduccionSinCamara & Partial<Pick<Produccion, "id_camara" | "nombre_camara" | "estado" | "cajas_recibidas" | "tarimas_recibidas">>;
@@ -61,6 +69,19 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
     const [seleccion, setSeleccion] = useState<Set<number>>(new Set());
     const [destino, setDestino] = useState("");
     const [confirmando, setConfirmando] = useState(false);
+    // null = sin permiso (o aún no carga): no se muestra la pestaña
+    const [catalogosFlete, setCatalogosFlete] = useState<CatalogosFlete | null>(null);
+
+    useEffect(() => {
+        let vivo = true;
+        fleteService
+            .getCatalogos()
+            .then((c) => vivo && setCatalogosFlete(c))
+            .catch(() => vivo && setCatalogosFlete(null));
+        return () => {
+            vivo = false;
+        };
+    }, []);
 
     const cargar = useCallback(async () => {
         setCargando(true);
@@ -222,200 +243,217 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                     >
                         <ArrowRightLeft size={16} /> Cambiar cámara <span>{asignados.length}</span>
                     </button>
-                </div>
-
-                <div className="crud__barra">
-                    <label className="produccion__semana">
-                        Empaque
-                        <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-                    </label>
-                    <input
-                        className="selector"
-                        type="search"
-                        value={buscar}
-                        onChange={(e) => setBuscar(e.target.value)}
-                        placeholder="Buscar lote, finca, destino o SKU…"
-                    />
-                    {vista === "asignados" && (
-                        <select className="selector" value={filtroCamara} onChange={(e) => setFiltroCamara(e.target.value)} aria-label="Cámara actual">
-                            <option value="">Todas las cámaras</option>
-                            {camaras.map((c) => (
-                                <option key={c.id_camara} value={c.id_camara}>
-                                    Hoy en {c.nombre_camara}
-                                </option>
-                            ))}
-                        </select>
+                    {catalogosFlete && (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={vista === "fletes"}
+                            className={vista === "fletes" ? "activo" : ""}
+                            onClick={() => cambiarVista("fletes")}
+                        >
+                            <Truck size={16} /> Flete Colima
+                        </button>
                     )}
-                    <select className="selector" value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Cámara destino">
-                        <option value="">{vista === "sin" ? "Asignar a…" : "Cambiar a…"}</option>
-                        {preenfrios.length > 0 && (
-                            <optgroup label="Preenfríos">
-                                {preenfrios.map((c) => (
-                                    <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
-                                        {c.nombre_camara} ({c.capacidad_max_tarimas} tar/ciclo)
-                                        {c.en_mantenimiento ? " · en mantenimiento" : ""}
-                                    </option>
-                                ))}
-                            </optgroup>
-                        )}
-                        {conservaciones.length > 0 && (
-                            <optgroup label="Conservaciones">
-                                {conservaciones.map((c) => (
-                                    <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
-                                        {c.nombre_camara} ({num(c.tarimas_ocupadas)}/{c.capacidad_max_tarimas} tar)
-                                        {c.en_mantenimiento ? " · en mantenimiento" : ""}
-                                    </option>
-                                ))}
-                            </optgroup>
-                        )}
-                        {vista === "asignados" && <option value={SIN_PREENFRIO}>Sin cámara (directo de finca)</option>}
-                    </select>
-                    <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={() => setConfirmando(true)}>
-                        {textoBoton}
-                    </button>
-                    <button
-                        type="button"
-                        className="boton-icono boton-icono--borde"
-                        onClick={cargar}
-                        disabled={cargando}
-                        title="Actualizar"
-                        aria-label="Actualizar"
-                    >
-                        <RefreshCw size={18} className={cargando ? "girando" : ""} />
-                    </button>
                 </div>
 
-                {(fecha || seleccion.size > 0) && (
-                    <div className="filtros-activos">
-                        {fecha && <span className="chip chip--azul">Empaque {fechaCorta(fecha)}</span>}
-                        {seleccion.size > 0 && (
-                            <span className="chip chip--azul">
-                                {seleccion.size} línea(s) · {cajas} cajas · {tarimas} tarimas{vista === "asignados" ? " por llegar" : ""}
-                            </span>
-                        )}
-                        {excede && camara && (
-                            <span className="chip chip--ambar">
-                                {Number(camara.tipo_camara) === 2
-                                    ? `${camara.nombre_camara} tiene capacidad de ${camara.capacidad_max_tarimas} tarimas: el resto irá a cola`
-                                    : `${camara.nombre_camara} recibe ${camara.capacidad_max_tarimas} por ciclo: el resto irá a cola`}
-                            </span>
-                        )}
-                        {fecha && (
-                            <button type="button" className="enlace enlace--verde" onClick={() => setFecha("")}>
-                                <X size={14} /> Quitar fecha
-                            </button>
-                        )}
-                    </div>
-                )}
-
-                <p className="importacion__nota">
-                    {vista === "sin"
-                        ? "Asigna a un preenfrío o a una conservación. Lo que no se asigne a una cámara sale directo de finca."
-                        : "El cambio aplica a lo que falta por llegar. Lo ya recibido se queda en su cámara; para moverlo usa Movimientos."}
-                </p>
-
-                {error && <div className="alerta alerta--error">{error}</div>}
-
-                {cargando && lineas.length === 0 ? (
-                    <div className="crud__vacio">
-                        <div className="spinner" />
-                        <p>Cargando producción…</p>
-                    </div>
-                ) : visibles.length === 0 && !error ? (
-                    <div className="crud__vacio">
-                        <Snowflake size={40} />
-                        <p>
-                            {buscar || filtroCamara
-                                ? "Nada coincide con la búsqueda."
-                                : vista === "sin"
-                                    ? "No hay producción sin cámara asignada."
-                                    : "No hay producción asignada pendiente de recibir."}
-                        </p>
-                    </div>
+                {vista === "fletes" && catalogosFlete ? (
+                    <PlanearFleteColima semana={semana} catalogos={catalogosFlete} mostrar={mostrar} />
                 ) : (
-                    <div className="tabla-contenedor">
-                        <table className="tabla tabla--crud">
-                            <thead>
-                                <tr>
-                                    <th>
-                                        <input type="checkbox" checked={todasVisibles} onChange={alternarTodas} aria-label="Seleccionar todas" />
-                                    </th>
-                                    <th>Lote</th>
-                                    <th>Finca</th>
-                                    <th>Empaque / Entrega</th>
-                                    <th>Destino</th>
-                                    <th>SKU</th>
-                                    {vista === "asignados" && <th>Cámara actual</th>}
-                                    <th>Cajas / Tarimas</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {visibles.map((p) => {
-                                    const recibidas = num(p.cajas_recibidas);
-                                    return (
-                                        <tr
-                                            key={p.id_produccion}
-                                            onClick={() => alternar(p.id_produccion)}
-                                            className={seleccion.has(p.id_produccion) ? "asignacion__fila--elegida" : ""}
-                                            style={{ cursor: "pointer" }}
-                                        >
-                                            <td>
-                                                <input
-                                                    type="checkbox"
-                                                    checked={seleccion.has(p.id_produccion)}
-                                                    onChange={() => alternar(p.id_produccion)}
-                                                    onClick={(e) => e.stopPropagation()}
-                                                    aria-label={`Seleccionar ${p.codigo_lote ?? p.id_produccion}`}
-                                                />
-                                            </td>
-                                            <td data-etiqueta="Lote">
-                                                <span className="lote-chip mono">{p.codigo_lote ?? "—"}</span>
-                                            </td>
-                                            <td data-etiqueta="Finca">
-                                                <div className="celda-doble">
-                                                    <span>
-                                                        {p.codigo_productor} {p.codigo_finca} {p.nombre_finca}
-                                                    </span>
-                                                    <small>{p.nombre_productor}</small>
-                                                </div>
-                                            </td>
-                                            <td data-etiqueta="Fechas">
-                                                <div className="celda-doble">
-                                                    <span>{fechaCorta(p.fecha_empaque)}</span>
-                                                    <small>{p.fecha_entrega ? `Entrega ${fechaCorta(p.fecha_entrega)}` : "Sin entrega"}</small>
-                                                </div>
-                                            </td>
-                                            <td data-etiqueta="Destino">
-                                                <div className="celda-doble">
-                                                    <span>{p.acronimo_cc}</span>
-                                                    <small>
-                                                        {p.cliente} · {p.cedis}
-                                                    </small>
-                                                </div>
-                                            </td>
-                                            <td data-etiqueta="SKU">
-                                                <div className="celda-doble">
-                                                    <span className="mono">{p.codigo_sku}</span>
-                                                    <small>{p.calidad_sku}</small>
-                                                </div>
-                                            </td>
-                                            {vista === "asignados" && (
-                                                <td data-etiqueta="Cámara">
+                    <>
+                    <div className="crud__barra">
+                        <label className="produccion__semana">
+                            Empaque
+                            <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+                        </label>
+                        <input
+                            className="selector"
+                            type="search"
+                            value={buscar}
+                            onChange={(e) => setBuscar(e.target.value)}
+                            placeholder="Buscar lote, finca, destino o SKU…"
+                        />
+                        {vista === "asignados" && (
+                            <select className="selector" value={filtroCamara} onChange={(e) => setFiltroCamara(e.target.value)} aria-label="Cámara actual">
+                                <option value="">Todas las cámaras</option>
+                                {camaras.map((c) => (
+                                    <option key={c.id_camara} value={c.id_camara}>
+                                        Hoy en {c.nombre_camara}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                        <select className="selector" value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Cámara destino">
+                            <option value="">{vista === "sin" ? "Asignar a…" : "Cambiar a…"}</option>
+                            {preenfrios.length > 0 && (
+                                <optgroup label="Preenfríos">
+                                    {preenfrios.map((c) => (
+                                        <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
+                                            {c.nombre_camara} ({c.capacidad_max_tarimas} tar/ciclo)
+                                            {c.en_mantenimiento ? " · en mantenimiento" : ""}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            )}
+                            {conservaciones.length > 0 && (
+                                <optgroup label="Conservaciones">
+                                    {conservaciones.map((c) => (
+                                        <option key={c.id_camara} value={c.id_camara} disabled={c.en_mantenimiento}>
+                                            {c.nombre_camara} ({num(c.tarimas_ocupadas)}/{c.capacidad_max_tarimas} tar)
+                                            {c.en_mantenimiento ? " · en mantenimiento" : ""}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            )}
+                            {vista === "asignados" && <option value={SIN_PREENFRIO}>Sin cámara (directo de finca)</option>}
+                        </select>
+                        <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={() => setConfirmando(true)}>
+                            {textoBoton}
+                        </button>
+                        <button
+                            type="button"
+                            className="boton-icono boton-icono--borde"
+                            onClick={cargar}
+                            disabled={cargando}
+                            title="Actualizar"
+                            aria-label="Actualizar"
+                        >
+                            <RefreshCw size={18} className={cargando ? "girando" : ""} />
+                        </button>
+                    </div>
+
+                    {(fecha || seleccion.size > 0) && (
+                        <div className="filtros-activos">
+                            {fecha && <span className="chip chip--azul">Empaque {fechaCorta(fecha)}</span>}
+                            {seleccion.size > 0 && (
+                                <span className="chip chip--azul">
+                                    {seleccion.size} línea(s) · {cajas} cajas · {tarimas} tarimas{vista === "asignados" ? " por llegar" : ""}
+                                </span>
+                            )}
+                            {excede && camara && (
+                                <span className="chip chip--ambar">
+                                    {Number(camara.tipo_camara) === 2
+                                        ? `${camara.nombre_camara} tiene capacidad de ${camara.capacidad_max_tarimas} tarimas: el resto irá a cola`
+                                        : `${camara.nombre_camara} recibe ${camara.capacidad_max_tarimas} por ciclo: el resto irá a cola`}
+                                </span>
+                            )}
+                            {fecha && (
+                                <button type="button" className="enlace enlace--verde" onClick={() => setFecha("")}>
+                                    <X size={14} /> Quitar fecha
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    <p className="importacion__nota">
+                        {vista === "sin"
+                            ? "Asigna a un preenfrío o a una conservación. Lo que no se asigne a una cámara sale directo de finca."
+                            : "El cambio aplica a lo que falta por llegar. Lo ya recibido se queda en su cámara; para moverlo usa Movimientos."}
+                    </p>
+
+                    {error && <div className="alerta alerta--error">{error}</div>}
+
+                    {cargando && lineas.length === 0 ? (
+                        <div className="crud__vacio">
+                            <div className="spinner" />
+                            <p>Cargando producción…</p>
+                        </div>
+                    ) : visibles.length === 0 && !error ? (
+                        <div className="crud__vacio">
+                            <Snowflake size={40} />
+                            <p>
+                                {buscar || filtroCamara
+                                    ? "Nada coincide con la búsqueda."
+                                    : vista === "sin"
+                                        ? "No hay producción sin cámara asignada."
+                                        : "No hay producción asignada pendiente de recibir."}
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="tabla-contenedor">
+                            <table className="tabla tabla--crud">
+                                <thead>
+                                    <tr>
+                                        <th>
+                                            <input type="checkbox" checked={todasVisibles} onChange={alternarTodas} aria-label="Seleccionar todas" />
+                                        </th>
+                                        <th>Lote</th>
+                                        <th>Finca</th>
+                                        <th>Empaque / Entrega</th>
+                                        <th>Destino</th>
+                                        <th>SKU</th>
+                                        {vista === "asignados" && <th>Cámara actual</th>}
+                                        <th>Cajas / Tarimas</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {visibles.map((p) => {
+                                        const recibidas = num(p.cajas_recibidas);
+                                        return (
+                                            <tr
+                                                key={p.id_produccion}
+                                                onClick={() => alternar(p.id_produccion)}
+                                                className={seleccion.has(p.id_produccion) ? "asignacion__fila--elegida" : ""}
+                                                style={{ cursor: "pointer" }}
+                                            >
+                                                <td>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={seleccion.has(p.id_produccion)}
+                                                        onChange={() => alternar(p.id_produccion)}
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        aria-label={`Seleccionar ${p.codigo_lote ?? p.id_produccion}`}
+                                                    />
+                                                </td>
+                                                <td data-etiqueta="Lote">
+                                                    <span className="lote-chip mono">{p.codigo_lote ?? "—"}</span>
+                                                </td>
+                                                <td data-etiqueta="Finca">
                                                     <div className="celda-doble">
-                                                        <span>{p.nombre_camara}</span>
-                                                        {recibidas > 0 && <small>Parcial: {recibidas} cj recibidas</small>}
+                                                        <span>
+                                                            {p.codigo_productor} {p.codigo_finca} {p.nombre_finca}
+                                                        </span>
+                                                        <small>{p.nombre_productor}</small>
                                                     </div>
                                                 </td>
-                                            )}
-                                            <td data-etiqueta="Cantidades">
-                                                {p.cajas_procesadas} cj · {p.estiba_pallets} tar
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
+                                                <td data-etiqueta="Fechas">
+                                                    <div className="celda-doble">
+                                                        <span>{fechaCorta(p.fecha_empaque)}</span>
+                                                        <small>{p.fecha_entrega ? `Entrega ${fechaCorta(p.fecha_entrega)}` : "Sin entrega"}</small>
+                                                    </div>
+                                                </td>
+                                                <td data-etiqueta="Destino">
+                                                    <div className="celda-doble">
+                                                        <span>{p.acronimo_cc}</span>
+                                                        <small>
+                                                            {p.cliente} · {p.cedis}
+                                                        </small>
+                                                    </div>
+                                                </td>
+                                                <td data-etiqueta="SKU">
+                                                    <div className="celda-doble">
+                                                        <span className="mono">{p.codigo_sku}</span>
+                                                        <small>{p.calidad_sku}</small>
+                                                    </div>
+                                                </td>
+                                                {vista === "asignados" && (
+                                                    <td data-etiqueta="Cámara">
+                                                        <div className="celda-doble">
+                                                            <span>{p.nombre_camara}</span>
+                                                            {recibidas > 0 && <small>Parcial: {recibidas} cj recibidas</small>}
+                                                        </div>
+                                                    </td>
+                                                )}
+                                                <td data-etiqueta="Cantidades">
+                                                    {p.cajas_procesadas} cj · {p.estiba_pallets} tar
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    </>
                 )}
             </section>
 
