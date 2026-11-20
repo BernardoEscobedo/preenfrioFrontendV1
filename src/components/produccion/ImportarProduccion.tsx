@@ -29,6 +29,9 @@ import type { CatalogosCorreccion, EstadoFila, FilaExcel, VistaPrevia } from "..
 // 3. Se eligen los destinos sin equivalencia, se corrigen errores en el
 //    modal y se decide el lote cuando el Excel y el sistema no coinciden.
 //    Cada cambio vuelve a evaluar todo en el backend.
+//    Si la finca no existe para su productor, desde Corregir se da de alta
+//    (o se reactiva) con sugerencias de fincas parecidas; luego se recargan
+//    los catálogos y se revalida todo el archivo.
 // 4. Guardar: entran ✅ y ⚠️, SIN cámara. Las filas con error se quedan fuera.
 // ============================================================================
 
@@ -69,9 +72,18 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
     const [corrigiendo, setCorrigiendo] = useState<number | null>(null);
     const [confirmando, setConfirmando] = useState(false);
 
+    const cargarCatalogos = useCallback(
+        () =>
+            produccionService
+                .getCatalogos()
+                .then(setCatalogos)
+                .catch((e) => setError(mensajeError(e))),
+        []
+    );
+
     useEffect(() => {
-        produccionService.getCatalogos().then(setCatalogos).catch((e) => setError(mensajeError(e)));
-    }, []);
+        cargarCatalogos();
+    }, [cargarCatalogos]);
 
     // ---- Plantilla ----
     const descargarPlantilla = () => {
@@ -145,6 +157,24 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
     }, [vista, filtro]);
 
     const aGuardar = vista ? vista.resumen.ok + vista.resumen.aviso : 0;
+
+    // Fincas distintas que faltan (una sola alta corrige todas sus filas)
+    const fincasFaltantes = useMemo(() => {
+        if (!vista) return 0;
+        return new Set(
+            vista.filas
+                .filter((r) => r.finca_faltante)
+                .map((r) => `${r.finca_faltante!.id_productor}|${r.finca_faltante!.codigo_finca}`)
+        ).size;
+    }, [vista]);
+
+    const fincaLista = async (mensaje: string, aviso?: string | null) => {
+        setCorrigiendo(null);
+        mostrar("exito", mensaje);
+        if (aviso) mostrar("info", aviso);
+        await cargarCatalogos();
+        evaluar(filas, destinos);
+    };
 
     // ---- Confirmar ----
     const guardar = async () => {
@@ -333,6 +363,13 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
                     </button>
                 </div>
 
+                {fincasFaltantes > 0 && (
+                    <div className="alerta" style={{ marginBottom: 8 }}>
+                        {fincasFaltantes} finca(s) del archivo no existen o están dadas de baja. Abre <strong>Corregir</strong> en
+                        cualquiera de sus filas para darla de alta: se corrigen todas sus filas.
+                    </div>
+                )}
+
                 {filtro !== "todas" && (
                     <div className="filtros-activos">
                         <span className="chip chip--azul">{CHIP[filtro].texto}</span>
@@ -478,6 +515,7 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
                     catalogos={catalogos}
                     destinoActual={actual.destino.id_cc}
                     onCerrar={() => setCorrigiendo(null)}
+                    onFincaLista={fincaLista}
                     onGuardar={(fila, destino) => {
                         const nuevas = filas.map((f, i) => (i === corrigiendo ? fila : f));
                         const nuevosDestinos = destino ? { ...destinos, [destino.clave]: destino.id_cc } : destinos;

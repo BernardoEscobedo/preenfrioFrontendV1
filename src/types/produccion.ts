@@ -34,6 +34,21 @@ export interface MensajeFila {
     texto: string;
 }
 
+/**
+ * Finca que el Excel trae y no está activa para ese productor.
+ * id_finca_baja: existe pero dada de baja (se reactiva en vez de duplicar).
+ * zona: la de la columna Región (o la de la finca dada de baja); null si no cuadra.
+ */
+export interface FincaFaltante {
+    id_productor: number;
+    codigo_productor: string;
+    nombre_productor: string;
+    codigo_finca: string;
+    nombre: string;
+    zona: number | null;
+    id_finca_baja: number | null;
+}
+
 export interface ResultadoFila {
     fila: number;
     estado: EstadoFila;
@@ -72,6 +87,7 @@ export interface ResultadoFila {
         sugerido: string | null;
         usar: "sugerido" | "excel";
     };
+    finca_faltante?: FincaFaltante | null;
     huella: string | null;
 }
 
@@ -108,6 +124,33 @@ export interface CatalogosCorreccion {
     }[];
     skus: { id_sku: number; codigo_sku: string; calidad: string; turno: number }[];
     cedis: { id_cc: number; cliente: string; cedis: string; acronimo: string }[];
+}
+
+/** Finca parecida a la que falta (para no duplicar). */
+export type MotivoSugerencia = "misma" | "baja" | "mismo_codigo_y_nombre" | "mismo_codigo" | "nombre_parecido";
+
+export interface SugerenciaFinca {
+    id_finca: number;
+    codigo_finca: string;
+    nombre: string;
+    zona: number;
+    zona_texto: string;
+    org_inv_nombre: string | null;
+    estado: number;
+    id_productor: number;
+    codigo_productor: string;
+    nombre_productor: string;
+    productor_activo: boolean;
+    motivo: MotivoSugerencia;
+    similitud: number;
+}
+
+export interface DatosAltaFinca {
+    id_productor: number;
+    codigo_finca: string;
+    nombre: string;
+    zona: number;
+    org_inv_nombre: string | null;
 }
 
 /** Producción sin cámara asignada. */

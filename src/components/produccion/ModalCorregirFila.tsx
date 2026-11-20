@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import Modal from "../ui/Modal";
+import AltaFincaImportacion from "./AltaFincaImportacion";
 import { normalizar } from "../../utils/formato";
 import type { CatalogosCorreccion, FilaExcel, ResultadoFila } from "../../types/produccion";
 
@@ -15,8 +16,9 @@ import type { CatalogosCorreccion, FilaExcel, ResultadoFila } from "../../types/
 //   · Destino → se elige para la PAREJA "CEDIS / Cliente" del Excel: aplica
 //               a todas las filas iguales y se recuerda para otras semanas.
 //
-// Un productor o una finca que no existen en el catálogo no se inventan
-// aquí: hay que darlos de alta primero en su catálogo.
+// Si la finca del Excel no existe (o está dada de baja) para su productor,
+// arriba sale "Dar de alta la finca" con sugerencias de fincas parecidas.
+// Un productor que no existe sí hay que darlo de alta en su catálogo.
 // ============================================================================
 
 interface Props {
@@ -26,6 +28,8 @@ interface Props {
     destinoActual: number | null;
     onGuardar: (fila: FilaExcel, destino: { clave: string; id_cc: number } | null) => void;
     onCerrar: () => void;
+    /** Se dio de alta o reactivó la finca: recargar catálogos y revalidar. */
+    onFincaLista: (mensaje: string, aviso?: string | null) => void;
 }
 
 const texto = (v: string | number | null | undefined) => (v === null || v === undefined ? "" : String(v));
@@ -36,7 +40,8 @@ export default function ModalCorregirFila({
     catalogos,
     destinoActual,
     onGuardar,
-    onCerrar
+    onCerrar,
+    onFincaLista
 }: Props) {
     const [fila, setFila] = useState<FilaExcel>({ ...entrada });
     const [buscarFinca, setBuscarFinca] = useState("");
@@ -61,6 +66,8 @@ export default function ModalCorregirFila({
             )
             .slice(0, 300);
     }, [catalogos.fincas, buscarFinca, idFinca]);
+
+    const fincasElegibles = useMemo(() => new Set(catalogos.fincas.map((f) => f.id_finca)), [catalogos.fincas]);
 
     const guardar = () => {
         const final = { ...fila };
@@ -108,6 +115,18 @@ export default function ModalCorregirFila({
                 </ul>
             )}
 
+            {resultado.finca_faltante && !idFinca && (
+                <AltaFincaImportacion
+                    faltante={resultado.finca_faltante}
+                    fincasElegibles={fincasElegibles}
+                    onLista={onFincaLista}
+                    onUsarFinca={(id) => {
+                        setIdFinca(String(id));
+                        setBuscarFinca("");
+                    }}
+                />
+            )}
+
             <div className="formulario">
                 <label className={`campo campo--completo ${conError("finca", "productor") ? "campo--error" : ""}`}>
                     <span>Finca (del catálogo)</span>
@@ -128,7 +147,9 @@ export default function ModalCorregirFila({
                         ))}
                     </select>
                     <small className="campo__ayuda">
-                        ¿No aparece? Primero dala de alta en Catálogos › Fincas o Productores.
+                        {resultado.finca_faltante
+                            ? "Elige otra finca solo si el Excel trae mal la finca o el productor; si no, dala de alta arriba."
+                            : "¿No aparece? Primero dala de alta en Catálogos › Fincas o Productores."}
                     </small>
                 </label>
 

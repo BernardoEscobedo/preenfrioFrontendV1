@@ -7,6 +7,7 @@ import type { DatosMotivo, RespuestaMotivo, RespuestaMotivos } from "../types/mo
 //   GET    /motivos-desviacion
 //   POST   /motivos-desviacion              { nivel, nombre, padres }
 //   PUT    /motivos-desviacion/:id          { nombre, padres }
+//   PUT    /motivos-desviacion/:id/hijos    { hijos }  enlazar existentes
 //   PATCH  /motivos-desviacion/:id/estado   { estado }
 //   DELETE /motivos-desviacion/:id
 // ============================================================================
@@ -21,6 +22,9 @@ export const getMotivos = async (): Promise<RespuestaMotivos> => {
 export const crear = async (datos: DatosMotivo) => (await api.post<RespuestaMotivo>(BASE, datos)).data;
 
 export const actualizar = async (id: number, datos: DatosMotivo) => (await api.put<RespuestaMotivo>(`${BASE}/${id}`, datos)).data;
+
+export const enlazarHijos = async (id: number, hijos: number[]) =>
+    (await api.put<RespuestaMotivo>(`${BASE}/${id}/hijos`, { hijos })).data;
 
 export const cambiarEstado = async (id: number, estado: 0 | 1) =>
     (await api.patch<RespuestaMotivo>(`${BASE}/${id}/estado`, { estado })).data;

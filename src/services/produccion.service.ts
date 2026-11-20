@@ -3,9 +3,11 @@ import type { AxiosError } from "axios";
 import type {
     CamaraPreenfrio,
     CatalogosCorreccion,
+    DatosAltaFinca,
     FilaExcel,
     Produccion,
     ProduccionSinCamara,
+    SugerenciaFinca,
     VistaPrevia
 } from "../types/produccion";
 
@@ -17,6 +19,8 @@ import type {
 //   GET   /produccion-importacion/catalogos              combos de corrección
 //   POST  /produccion-importacion/vista-previa           evalúa sin guardar
 //   POST  /produccion-importacion/confirmar              guarda ✅ y ⚠️
+//   GET   /produccion-importacion/fincas-sugeridas       fincas parecidas a la que falta
+//   POST  /produccion-importacion/fincas                 alta / reactivación de finca
 //   GET   /produccion-importacion/sin-camara             sin preenfrío
 //   GET   /produccion-importacion/camaras                preenfríos
 //   PATCH /produccion-importacion/asignar-camara         { ids, id_camara }
@@ -69,6 +73,17 @@ export const confirmar = async (
 export const vistaPreviaEnError = (error: unknown): VistaPrevia | null => {
     const err = error as AxiosError<{ vista_previa?: VistaPrevia }>;
     return err.response?.status === 409 ? err.response.data?.vista_previa ?? null : null;
+};
+
+// ---- Fincas que faltan en el Excel ----
+export const getFincasSugeridas = async (filtro: { id_productor: number; codigo_finca: string; nombre: string }) => {
+    const { data } = await api.get<SugerenciaFinca[]>(`${BASE}/fincas-sugeridas`, { params: filtro });
+    return Array.isArray(data) ? data : [];
+};
+
+export const altaFinca = async (datos: DatosAltaFinca) => {
+    const { data } = await api.post<{ mensaje: string; aviso?: string | null }>(`${BASE}/fincas`, datos);
+    return data;
 };
 
 export const getSinCamara = async (filtros: { semana?: number | null; fecha_empaque?: string }) => {
