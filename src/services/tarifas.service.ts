@@ -7,8 +7,8 @@ import type { CatalogosTarifas, DatosTarifa, RespuestaTarifa, RutaSinTarifa, Tar
 //   GET    /tarifas/catalogos
 //   GET    /tarifas?id_zona&buscar
 //   GET    /tarifas/sin-tarifa?id_zona
-//   POST   /tarifas
-//   PUT    /tarifas/:id
+//   POST   /tarifas                (zona + CEDIS + tipo de unidad)
+//   PUT    /tarifas/:id            (monto, vigencia, observaciones)
 //   PATCH  /tarifas/:id/terminar   { vigente_hasta }
 //   DELETE /tarifas/:id
 // ============================================================================
@@ -37,7 +37,7 @@ export const crear = async (datos: DatosTarifa) => {
     return data;
 };
 
-export const corregir = async (id: number, datos: Omit<DatosTarifa, "id_zona" | "id_cc">) => {
+export const corregir = async (id: number, datos: Omit<DatosTarifa, "id_zona" | "id_cc" | "tipo_unidad">) => {
     const { data } = await api.put<RespuestaTarifa>(`${BASE}/${id}`, datos);
     return data;
 };

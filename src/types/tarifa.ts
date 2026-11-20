@@ -1,10 +1,14 @@
 // ============================================================================
 // TIPOS · RUTAS Y TARIFAS
 // ============================================================================
-// Ruta = zona de origen → CEDIS cliente. Cada ruta guarda su historial de
+// Ruta = zona de origen → CEDIS cliente, tarifada por tipo de unidad
+// (1 Sencillo · 2 Caja full). Cada ruta y unidad guarda su historial de
 // tarifas por vigencia. Fechas 'AAAA-MM-DD'; montos llegan como texto.
 
 export type SituacionTarifa = "vigente" | "programada" | "vencida";
+export type TipoUnidad = 1 | 2;
+
+export const UNIDADES: Record<TipoUnidad, string> = { 1: "Sencillo", 2: "Caja full" };
 
 export interface Tarifa {
     id_tarifa: number;
@@ -14,6 +18,7 @@ export interface Tarifa {
     cliente: string;
     cedis: string;
     acronimo_cc: string;
+    tipo_unidad: TipoUnidad;
     monto: number | string;
     vigente_desde: string;
     vigente_hasta: string | null;
@@ -32,6 +37,7 @@ export interface CatalogosTarifas {
     puede_editar: boolean;
 }
 
+/** Ruta con producción reciente y SIN ninguna tarifa vigente. */
 export interface RutaSinTarifa {
     id_zona: number;
     zona: string;
@@ -46,6 +52,7 @@ export interface RutaSinTarifa {
 export interface DatosTarifa {
     id_zona: number;
     id_cc: number;
+    tipo_unidad: TipoUnidad;
     monto: number;
     vigente_desde: string;
     vigente_hasta: string | null;

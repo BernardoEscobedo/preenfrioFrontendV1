@@ -13,21 +13,21 @@ import type { CatalogosFlete, DatosFlete, FleteBorrador, LineaFlete, Tarifa } fr
 // ============================================================================
 // El coordinador junta líneas de producción de Colima que van al MISMO CEDIS
 // (pueden ser de varias fincas y días, en cámara rentada o directo de finca)
-// y les planea UN flete: línea fletera, fecha de carga, monto del viaje,
-// gastos adicionales y motivos si pasa la tarifa.
+// y les planea UN flete: línea fletera, TIPO DE UNIDAD (sencillo o caja
+// full), fecha de carga, monto del viaje, gastos adicionales y motivos si
+// pasa la tarifa.
+//
+// VIAJES ADICIONALES (p. ej. LOCAL con otra línea fletera): cada uno tiene
+// su propia OC, NO lleva tarifa y SIEMPRE es desviación (no planeado), así
+// que pide motivos de nivel 2 y 3 y pasa por autorización al confirmar el
+// despacho.
 //
 // Se guarda en BORRADOR: el número de OC es el id_flete. Mientras siga en
 // borrador se corrige o se cancela. Al confirmar el despacho se liga a él y
 // ya no se corrige.
 //
-// La tarifa sale sola del catálogo de tarifas (Colima → CEDIS, vigente en
-// la fecha de carga).
-//
-// DESVIACIÓN = (viaje + gastos adicionales) − tarifa. Si pasa la tarifa o
-// no hay tarifa, los motivos de nivel 2 y 3 son obligatorios para guardar.
-//
-// La línea fletera se elige con un BUSCADOR (son muchas): se escribe parte
-// del nombre y se elige con clic o con flechas + Enter.
+// DESVIACIÓN DEL VIAJE = (viaje + gastos adicionales) − tarifa. Si pasa la
+// tarifa o no hay tarifa, los motivos de nivel 2 y 3 son obligatorios.
 // ============================================================================
 
 interface Fila {
@@ -54,6 +54,19 @@ interface ConceptoForm {
     comentario: string;
 }
 
+interface AdicionalForm {
+    clave: number;
+    id_flete: number | null;
+    idLinea: string;
+    unidad: string;
+    monto: string;
+    n2: string;
+    n3: string;
+    comentario: string;
+}
+
+const UNIDADES: Record<number, string> = { 1: "Sencillo", 2: "Caja full" };
+
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 const pesos = (v: number) => v.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 const hoy = () => {
@@ -61,6 +74,7 @@ const hoy = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const montoValido = (v: string) => v.trim() !== "" && Number.isFinite(Number(v)) && Number(v) >= 0;
+const montoPositivo = (v: string) => montoValido(v) && Number(v) > 0;
 
 // ----------------------------------------------------------------------------
 // Buscador de línea fletera
@@ -89,12 +103,10 @@ function BuscadorLinea({
     const raiz = useRef<HTMLDivElement>(null);
     const lista = useRef<HTMLUListElement>(null);
 
-    // Si cambia desde fuera (corregir OC, limpiar), se refleja el nombre
     useEffect(() => {
         setTexto(nombreElegida);
     }, [nombreElegida]);
 
-    // Clic fuera: se cierra y regresa al nombre elegido
     useEffect(() => {
         const fuera = (e: MouseEvent) => {
             if (raiz.current && !raiz.current.contains(e.target as Node)) {
@@ -113,7 +125,6 @@ function BuscadorLinea({
     }, [opciones, texto, nombreElegida]);
     const visibles = coincidencias.slice(0, MAX_OPCIONES);
 
-    // Mantener visible la opción activa al usar flechas
     useEffect(() => {
         const el = lista.current?.children[activo] as HTMLElement | undefined;
         el?.scrollIntoView({ block: "nearest" });
@@ -136,10 +147,7 @@ function BuscadorLinea({
         } else if (e.key === "Enter") {
             e.preventDefault();
             if (abierto && visibles[activo]) elegir(visibles[activo]);
-        } else if (e.key === "Escape") {
-            setAbierto(false);
-            setTexto(nombreElegida);
-        } else if (e.key === "Tab") {
+        } else if (e.key === "Escape" || e.key === "Tab") {
             setAbierto(false);
             setTexto(nombreElegida);
         }
@@ -151,14 +159,7 @@ function BuscadorLinea({
                 <Search
                     size={16}
                     aria-hidden="true"
-                    style={{
-                        position: "absolute",
-                        left: 10,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        opacity: 0.55,
-                        pointerEvents: "none"
-                    }}
+                    style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", opacity: 0.55, pointerEvents: "none" }}
                 />
                 <input
                     type="text"
@@ -263,6 +264,16 @@ function BuscadorLinea({
 
 let siguienteClave = 1;
 const conceptoVacio = (): ConceptoForm => ({ clave: siguienteClave++, id_concepto: "", monto: "", comentario: "" });
+const adicionalVacio = (): AdicionalForm => ({
+    clave: siguienteClave++,
+    id_flete: null,
+    idLinea: "",
+    unidad: "1",
+    monto: "",
+    n2: "",
+    n3: "",
+    comentario: ""
+});
 
 interface Props {
     semana: number | null;
@@ -281,12 +292,14 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
 
     const [editando, setEditando] = useState<FleteBorrador | null>(null);
     const [idLinea, setIdLinea] = useState("");
+    const [unidad, setUnidad] = useState("");
     const [fechaCarga, setFechaCarga] = useState(hoy());
     const [monto, setMonto] = useState("");
     const [n2, setN2] = useState("");
     const [n3, setN3] = useState("");
     const [justificacion, setJustificacion] = useState("");
     const [conceptos, setConceptos] = useState<ConceptoForm[]>([]);
+    const [adicionales, setAdicionales] = useState<AdicionalForm[]>([]);
     const [tarifa, setTarifa] = useState<Tarifa | null>(null);
     const [buscandoTarifa, setBuscandoTarifa] = useState(false);
     const [guardando, setGuardando] = useState(false);
@@ -317,12 +330,14 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
         setEditando(null);
         setSeleccion(new Set());
         setIdLinea("");
+        setUnidad("");
         setFechaCarga(hoy());
         setMonto("");
         setN2("");
         setN3("");
         setJustificacion("");
         setConceptos([]);
+        setAdicionales([]);
         setTarifa(null);
     };
 
@@ -330,6 +345,7 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
         setEditando(b);
         setSeleccion(new Set(b.lineas.map((l) => l.id_produccion)));
         setIdLinea(String(b.id_linea_fletera));
+        setUnidad(b.tipo_unidad ? String(b.tipo_unidad) : "");
         setFechaCarga(String(b.fecha).slice(0, 10));
         setMonto(String(num(b.monto_viaje)));
         setN2(b.id_motivo_n2 ? String(b.id_motivo_n2) : "");
@@ -343,11 +359,22 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                 comentario: c.comentario ?? ""
             }))
         );
+        setAdicionales(
+            (b.adicionales ?? []).map((a) => ({
+                clave: siguienteClave++,
+                id_flete: a.id_flete,
+                idLinea: String(a.id_linea_fletera),
+                unidad: a.tipo_unidad ? String(a.tipo_unidad) : "1",
+                monto: String(num(a.monto_viaje)),
+                n2: a.id_motivo_n2 ? String(a.id_motivo_n2) : "",
+                n3: a.id_motivo_n3 ? String(a.id_motivo_n3) : "",
+                comentario: a.justificacion ?? ""
+            }))
+        );
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
 
     // ---- Filas de la tabla ----
-    // Editando: las líneas del borrador + las libres del mismo CEDIS
     const filas: Fila[] = useMemo(() => {
         if (!editando) return lineas;
         const propias: Fila[] = editando.lineas.map((l) => ({
@@ -391,61 +418,84 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
             return n;
         });
 
-    // ---- Tarifa vigente ----
+    // ---- Tarifa vigente (zona Colima + CEDIS + tipo de unidad) ----
     useEffect(() => {
-        if (ccSeleccion === null || !fechaCarga) {
+        if (ccSeleccion === null || !fechaCarga || !unidad) {
             setTarifa(null);
             return;
         }
         let vivo = true;
         setBuscandoTarifa(true);
         fleteService
-            .getTarifa(ccSeleccion, fechaCarga)
+            .getTarifa(ccSeleccion, fechaCarga, Number(unidad))
             .then((t) => vivo && setTarifa(t))
             .catch(() => vivo && setTarifa(null))
             .finally(() => vivo && setBuscandoTarifa(false));
         return () => {
             vivo = false;
         };
-    }, [ccSeleccion, fechaCarga]);
+    }, [ccSeleccion, fechaCarga, unidad]);
 
     // ---- Montos ----
     const montoViaje = montoValido(monto) ? Number(monto) : 0;
-    const totalAdicionales = conceptos.reduce((s, c) => s + (montoValido(c.monto) ? Number(c.monto) : 0), 0);
-    const totalFlete = montoViaje + totalAdicionales;
+    const totalGastos = conceptos.reduce((s, c) => s + (montoValido(c.monto) ? Number(c.monto) : 0), 0);
+    const totalViajesAdic = adicionales.reduce((s, a) => s + (montoValido(a.monto) ? Number(a.monto) : 0), 0);
+    const totalFlete = montoViaje + totalGastos;
     const presupuesto = tarifa ? num(tarifa.monto) : null;
-    const hayMonto = montoValido(monto) && !buscandoTarifa && ccSeleccion !== null && Boolean(fechaCarga);
+    const hayMonto = montoValido(monto) && !buscandoTarifa && ccSeleccion !== null && Boolean(fechaCarga) && Boolean(unidad);
     const desviacion = presupuesto !== null && hayMonto ? totalFlete - presupuesto : null;
-    // Sin tarifa también es desviación: todo el costo queda fuera de presupuesto
     const excede = hayMonto && (presupuesto === null || (desviacion !== null && desviacion > 0));
+    const textoUnidad = unidad ? UNIDADES[Number(unidad)] : "";
 
     // ---- Motivos (cascada si hay relaciones capturadas) ----
-    const hijosDe = (padre: number | null) =>
-        padre === null ? [] : catalogos.relaciones.filter((r) => Number(r.id_padre) === padre).map((r) => Number(r.id_hijo));
-    const opcionesN2 = useMemo(() => {
-        const hijos = hijosDe(catalogos.id_motivo_fuera_presupuesto);
-        return catalogos.motivos.filter((m) => m.nivel === 2 && (hijos.length === 0 || hijos.includes(m.id_motivo)));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [catalogos]);
-    const opcionesN3 = useMemo(() => {
-        const hijos = hijosDe(n2 ? Number(n2) : null);
-        return catalogos.motivos.filter((m) => m.nivel === 3 && (hijos.length === 0 || hijos.includes(m.id_motivo)));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [catalogos, n2]);
+    const hijosDe = useCallback(
+        (padre: number | null) =>
+            padre === null ? [] : catalogos.relaciones.filter((r) => Number(r.id_padre) === padre).map((r) => Number(r.id_hijo)),
+        [catalogos]
+    );
+    const motivosN2 = useCallback(
+        (n1: number | null) => {
+            const hijos = hijosDe(n1);
+            return catalogos.motivos.filter((m) => m.nivel === 2 && (hijos.length === 0 || hijos.includes(m.id_motivo)));
+        },
+        [catalogos, hijosDe]
+    );
+    const motivosN3 = useCallback(
+        (n2v: string) => {
+            const hijos = hijosDe(n2v ? Number(n2v) : null);
+            return catalogos.motivos.filter((m) => m.nivel === 3 && (hijos.length === 0 || hijos.includes(m.id_motivo)));
+        },
+        [catalogos, hijosDe]
+    );
+    const opcionesN2Viaje = useMemo(() => motivosN2(catalogos.id_motivo_fuera_presupuesto), [motivosN2, catalogos]);
+    const opcionesN2Adicional = useMemo(() => motivosN2(catalogos.id_motivo_no_planeado), [motivosN2, catalogos]);
 
     const cambiarConcepto = (clave: number, campo: keyof Omit<ConceptoForm, "clave">, valor: string) =>
         setConceptos((cs) => cs.map((c) => (c.clave === clave ? { ...c, [campo]: valor } : c)));
 
+    const cambiarAdicional = (clave: number, cambios: Partial<AdicionalForm>) =>
+        setAdicionales((as) => as.map((a) => (a.clave === clave ? { ...a, ...cambios } : a)));
+
     const conceptosOk = conceptos.every((c) => c.id_concepto && montoValido(c.monto));
+    const adicionalesOk = adicionales.every((a) => a.idLinea && a.unidad && montoPositivo(a.monto) && a.n2 && a.n3);
     const motivosOk = !excede || (Boolean(n2) && Boolean(n3));
     const listo =
-        seleccion.size > 0 && Boolean(idLinea) && Boolean(fechaCarga) && montoValido(monto) && conceptosOk && motivosOk && !guardando;
+        seleccion.size > 0 &&
+        Boolean(idLinea) &&
+        Boolean(unidad) &&
+        Boolean(fechaCarga) &&
+        montoValido(monto) &&
+        conceptosOk &&
+        adicionalesOk &&
+        motivosOk &&
+        !guardando;
 
     const guardar = async () => {
         if (!listo) return;
         const datos: DatosFlete = {
             ids: [...seleccion],
             id_linea_fletera: Number(idLinea),
+            tipo_unidad: Number(unidad),
             fecha: fechaCarga,
             monto_viaje: montoViaje,
             id_motivo_n2: excede && n2 ? Number(n2) : null,
@@ -455,6 +505,15 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                 id_concepto: Number(c.id_concepto),
                 monto: Number(c.monto),
                 comentario: c.comentario.trim() || null
+            })),
+            adicionales: adicionales.map((a) => ({
+                id_flete: a.id_flete,
+                id_linea_fletera: Number(a.idLinea),
+                tipo_unidad: Number(a.unidad),
+                monto_viaje: Number(a.monto),
+                id_motivo_n2: Number(a.n2),
+                id_motivo_n3: Number(a.n3),
+                justificacion: a.comentario.trim() || null
             }))
         };
         setGuardando(true);
@@ -473,11 +532,16 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
 
     const confirmarCancelacion = async () => {
         if (!cancelando) return;
-        const r = await fleteService.cancelar(cancelando.id_flete);
-        mostrar("exito", r.mensaje);
-        if (editando?.id_flete === cancelando.id_flete) limpiarFormulario();
-        setCancelando(null);
-        cargar();
+        try {
+            const r = await fleteService.cancelar(cancelando.id_flete);
+            mostrar("exito", r.mensaje);
+            if (editando?.id_flete === cancelando.id_flete) limpiarFormulario();
+            cargar();
+        } catch (e) {
+            mostrar("error", mensajeError(e));
+        } finally {
+            setCancelando(null);
+        }
     };
 
     return (
@@ -633,15 +697,34 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
 
                         <label className="campo">
                             <span>
+                                Tipo de unidad <em className="campo__requerido">*</em>
+                            </span>
+                            <select className="selector" value={unidad} onChange={(e) => setUnidad(e.target.value)}>
+                                <option value="">Selecciona…</option>
+                                <option value="1">{UNIDADES[1]}</option>
+                                <option value="2">{UNIDADES[2]}</option>
+                            </select>
+                        </label>
+
+                        <label className="campo">
+                            <span>
                                 Fecha de carga <em className="campo__requerido">*</em>
                             </span>
                             <input type="date" value={fechaCarga} onChange={(e) => setFechaCarga(e.target.value)} />
                         </label>
 
                         <div className="campo">
-                            <span>Tarifa (Colima → {destino?.acronimo_cc})</span>
+                            <span>
+                                Tarifa {textoUnidad ? textoUnidad.toLowerCase() : ""} (Colima → {destino?.acronimo_cc})
+                            </span>
                             <strong>
-                                {buscandoTarifa ? "Buscando…" : presupuesto !== null ? pesos(presupuesto) : "Sin tarifa vigente"}
+                                {!unidad
+                                    ? "Elige el tipo de unidad"
+                                    : buscandoTarifa
+                                      ? "Buscando…"
+                                      : presupuesto !== null
+                                        ? pesos(presupuesto)
+                                        : "Sin tarifa vigente"}
                             </strong>
                         </div>
 
@@ -664,10 +747,10 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                     {hayMonto && (
                         <p className={excede ? "modal__advertencia" : "importacion__nota"} style={{ marginTop: 8 }}>
                             {presupuesto === null
-                                ? "No hay tarifa vigente a este CEDIS: indica los motivos de la desviación."
+                                ? `No hay tarifa vigente de ${textoUnidad.toLowerCase()} a este CEDIS: indica los motivos de la desviación.`
                                 : excede
-                                  ? `Viaje + adicionales pasan la tarifa por ${pesos(desviacion ?? 0)}: indica los motivos de la desviación.`
-                                  : "Viaje + adicionales dentro de la tarifa."}
+                                  ? `Viaje + gastos adicionales pasan la tarifa por ${pesos(desviacion ?? 0)}: indica los motivos de la desviación.`
+                                  : "Viaje + gastos adicionales dentro de la tarifa."}
                         </p>
                     )}
 
@@ -686,7 +769,7 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                                     }}
                                 >
                                     <option value="">Selecciona…</option>
-                                    {opcionesN2.map((m) => (
+                                    {opcionesN2Viaje.map((m) => (
                                         <option key={m.id_motivo} value={m.id_motivo}>
                                             {m.nombre}
                                         </option>
@@ -699,7 +782,7 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                                 </span>
                                 <select className="selector" value={n3} onChange={(e) => setN3(e.target.value)} disabled={!n2}>
                                     <option value="">Selecciona…</option>
-                                    {opcionesN3.map((m) => (
+                                    {motivosN3(n2).map((m) => (
                                         <option key={m.id_motivo} value={m.id_motivo}>
                                             {m.nombre}
                                         </option>
@@ -719,7 +802,7 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                         </div>
                     )}
 
-                    {/* ---- Adicionales ---- */}
+                    {/* ---- Gastos adicionales ---- */}
                     <div style={{ marginTop: 16 }}>
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                             <strong>Gastos adicionales</strong>
@@ -781,10 +864,140 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                                     className="boton-icono"
                                     onClick={() => setConceptos((cs) => cs.filter((x) => x.clave !== c.clave))}
                                     title="Quitar"
-                                    aria-label="Quitar adicional"
+                                    aria-label="Quitar gasto adicional"
                                 >
                                     <Trash2 size={16} />
                                 </button>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* ---- Viajes adicionales (LOCAL, etc.) ---- */}
+                    <div style={{ marginTop: 16 }}>
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <strong>Viajes adicionales</strong>
+                            <button
+                                type="button"
+                                className="enlace enlace--verde"
+                                onClick={() => setAdicionales((as) => [...as, adicionalVacio()])}
+                                disabled={adicionales.length >= 10}
+                            >
+                                <Plus size={14} /> Agregar viaje
+                            </button>
+                        </div>
+                        <p className="importacion__nota" style={{ margin: "4px 0 0" }}>
+                            Un viaje extra con otra línea fletera (por ejemplo el LOCAL). Lleva su propia OC, no tiene tarifa y siempre es
+                            desviación: pide motivos y pasa por autorización al confirmar el despacho.
+                        </p>
+                        {adicionales.map((a, i) => (
+                            <div
+                                key={a.clave}
+                                style={{
+                                    marginTop: 10,
+                                    padding: 12,
+                                    border: "1px solid var(--color-borde, #d0d7d4)",
+                                    borderRadius: 8
+                                }}
+                            >
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                                    <strong>
+                                        Viaje adicional {i + 1}
+                                        {a.id_flete ? ` · OC ${a.id_flete}` : " · OC nueva"}
+                                    </strong>
+                                    <button
+                                        type="button"
+                                        className="boton-icono"
+                                        onClick={() => setAdicionales((as) => as.filter((x) => x.clave !== a.clave))}
+                                        title="Quitar"
+                                        aria-label={`Quitar viaje adicional ${i + 1}`}
+                                    >
+                                        <Trash2 size={16} />
+                                    </button>
+                                </div>
+                                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10 }}>
+                                    <div className="campo" style={{ gridColumn: "span 2" }}>
+                                        <span>
+                                            Línea fletera <em className="campo__requerido">*</em>
+                                        </span>
+                                        <BuscadorLinea
+                                            opciones={catalogos.lineas_fleteras}
+                                            valor={a.idLinea}
+                                            onCambiar={(v) => cambiarAdicional(a.clave, { idLinea: v })}
+                                        />
+                                    </div>
+                                    <label className="campo">
+                                        <span>
+                                            Unidad <em className="campo__requerido">*</em>
+                                        </span>
+                                        <select
+                                            className="selector"
+                                            value={a.unidad}
+                                            onChange={(e) => cambiarAdicional(a.clave, { unidad: e.target.value })}
+                                        >
+                                            <option value="1">{UNIDADES[1]}</option>
+                                            <option value="2">{UNIDADES[2]}</option>
+                                        </select>
+                                    </label>
+                                    <label className="campo">
+                                        <span>
+                                            Monto <em className="campo__requerido">*</em>
+                                        </span>
+                                        <input
+                                            type="number"
+                                            min={0}
+                                            step="0.01"
+                                            inputMode="decimal"
+                                            value={a.monto}
+                                            onChange={(e) => cambiarAdicional(a.clave, { monto: e.target.value })}
+                                            placeholder="0.00"
+                                        />
+                                    </label>
+                                    <label className="campo">
+                                        <span>
+                                            Motivo nivel 2 <em className="campo__requerido">*</em>
+                                        </span>
+                                        <select
+                                            className="selector"
+                                            value={a.n2}
+                                            onChange={(e) => cambiarAdicional(a.clave, { n2: e.target.value, n3: "" })}
+                                        >
+                                            <option value="">Selecciona…</option>
+                                            {opcionesN2Adicional.map((m) => (
+                                                <option key={m.id_motivo} value={m.id_motivo}>
+                                                    {m.nombre}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <label className="campo">
+                                        <span>
+                                            Motivo nivel 3 <em className="campo__requerido">*</em>
+                                        </span>
+                                        <select
+                                            className="selector"
+                                            value={a.n3}
+                                            onChange={(e) => cambiarAdicional(a.clave, { n3: e.target.value })}
+                                            disabled={!a.n2}
+                                        >
+                                            <option value="">Selecciona…</option>
+                                            {motivosN3(a.n2).map((m) => (
+                                                <option key={m.id_motivo} value={m.id_motivo}>
+                                                    {m.nombre}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <label className="campo" style={{ gridColumn: "1 / -1" }}>
+                                        <span>Comentario</span>
+                                        <input
+                                            type="text"
+                                            maxLength={500}
+                                            value={a.comentario}
+                                            onChange={(e) => cambiarAdicional(a.clave, { comentario: e.target.value })}
+                                            placeholder="Ej. LOCAL Mc Allen"
+                                        />
+                                    </label>
+                                </div>
                             </div>
                         ))}
                     </div>
@@ -800,9 +1013,19 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                         }}
                     >
                         <span>
-                            Viaje {pesos(montoViaje)} + adicionales {pesos(totalAdicionales)} = <strong>{pesos(totalFlete)}</strong>
+                            Viaje {pesos(montoViaje)} + gastos {pesos(totalGastos)} = <strong>{pesos(totalFlete)}</strong>
                             {presupuesto !== null && desviacion !== null && desviacion > 0 && (
-                                <> · <strong>+{pesos(desviacion)}</strong> sobre tarifa</>
+                                <>
+                                    {" "}
+                                    · <strong>+{pesos(desviacion)}</strong> sobre tarifa
+                                </>
+                            )}
+                            {totalViajesAdic > 0 && (
+                                <>
+                                    {" "}
+                                    · viajes adicionales <strong>{pesos(totalViajesAdic)}</strong> · total OC{" "}
+                                    <strong>{pesos(totalFlete + totalViajesAdic)}</strong>
+                                </>
                             )}
                         </span>
                         <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={guardar}>
@@ -828,16 +1051,18 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                                     <th>Carga</th>
                                     <th>Líneas</th>
                                     <th>Total / Tarifa</th>
-                                    <th>Adicionales</th>
+                                    <th>Gastos</th>
+                                    <th>Viajes adic.</th>
                                     <th />
                                 </tr>
                             </thead>
                             <tbody>
                                 {borradores.map((b) => {
-                                    const adicionales = b.conceptos.reduce((s, c) => s + num(c.monto), 0);
+                                    const gastos = b.conceptos.reduce((s, c) => s + num(c.monto), 0);
+                                    const viajesAdic = (b.adicionales ?? []).reduce((s, a) => s + num(a.monto_viaje), 0);
                                     const bCajas = b.lineas.reduce((s, l) => s + num(l.cajas_procesadas), 0);
                                     const bTar = b.lineas.reduce((s, l) => s + num(l.estiba_pallets), 0);
-                                    const totalB = num(b.monto_viaje) + adicionales;
+                                    const totalB = num(b.monto_viaje) + gastos;
                                     const desv = b.presupuesto === null ? null : totalB - num(b.presupuesto);
                                     return (
                                         <tr key={b.id_flete} className={editando?.id_flete === b.id_flete ? "asignacion__fila--elegida" : ""}>
@@ -852,7 +1077,12 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                                                     </small>
                                                 </div>
                                             </td>
-                                            <td data-etiqueta="Línea fletera">{b.razon_social}</td>
+                                            <td data-etiqueta="Línea fletera">
+                                                <div className="celda-doble">
+                                                    <span>{b.razon_social}</span>
+                                                    <small>{b.tipo_unidad ? UNIDADES[Number(b.tipo_unidad)] : "—"}</small>
+                                                </div>
+                                            </td>
                                             <td data-etiqueta="Carga">{fechaCorta(b.fecha)}</td>
                                             <td data-etiqueta="Líneas">
                                                 <div className="celda-doble">
@@ -871,7 +1101,17 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                                                     </small>
                                                 </div>
                                             </td>
-                                            <td data-etiqueta="Adicionales">{adicionales > 0 ? pesos(adicionales) : "—"}</td>
+                                            <td data-etiqueta="Gastos">{gastos > 0 ? pesos(gastos) : "—"}</td>
+                                            <td data-etiqueta="Viajes adic.">
+                                                {(b.adicionales ?? []).length > 0 ? (
+                                                    <div className="celda-doble">
+                                                        <span>{pesos(viajesAdic)}</span>
+                                                        <small>OC {b.adicionales.map((a) => a.id_flete).join(", ")}</small>
+                                                    </div>
+                                                ) : (
+                                                    "—"
+                                                )}
+                                            </td>
                                             <td>
                                                 <div style={{ display: "flex", gap: 4 }}>
                                                     <button
@@ -910,7 +1150,11 @@ export default function PlanearFleteColima({ semana, catalogos, mostrar }: Props
                     tono="primario"
                     descripcion={
                         <p>
-                            Sus {cancelando.lineas.length} línea(s) quedan sin flete planeado y la OC {cancelando.id_flete} se cancela.
+                            Sus {cancelando.lineas.length} línea(s) quedan sin flete planeado y la OC {cancelando.id_flete} se cancela
+                            {(cancelando.adicionales ?? []).length > 0
+                                ? ` junto con sus viajes adicionales (OC ${cancelando.adicionales.map((a) => a.id_flete).join(", ")})`
+                                : ""}
+                            .
                         </p>
                     }
                     onConfirmar={confirmarCancelacion}

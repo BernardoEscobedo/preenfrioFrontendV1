@@ -12,7 +12,7 @@ import type {
 // FLETE PLANEADO (BORRADOR) · COLIMA
 // ============================================================================
 //   GET    /fletes-planeados/catalogos
-//   GET    /fletes-planeados/tarifa?id_cc&fecha
+//   GET    /fletes-planeados/tarifa?id_cc&fecha&tipo_unidad
 //   GET    /fletes-planeados/sin-flete?semana&fecha_empaque
 //   GET    /fletes-planeados
 //   POST   /fletes-planeados
@@ -27,8 +27,8 @@ export const getCatalogos = async (): Promise<CatalogosFlete> => {
     return data;
 };
 
-export const getTarifa = async (id_cc: number, fecha: string): Promise<Tarifa | null> => {
-    const { data } = await api.get<Tarifa | null>(`${BASE}/tarifa`, { params: { id_cc, fecha } });
+export const getTarifa = async (id_cc: number, fecha: string, tipo_unidad: number): Promise<Tarifa | null> => {
+    const { data } = await api.get<Tarifa | null>(`${BASE}/tarifa`, { params: { id_cc, fecha, tipo_unidad } });
     return data ?? null;
 };
 
