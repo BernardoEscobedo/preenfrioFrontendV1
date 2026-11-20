@@ -17,6 +17,7 @@ import Tractocamiones from "./pages/catalogos/Tractocamiones";
 import CajasRefrigeradas from "./pages/catalogos/CajasRefrigeradas";
 import Empleados from "./pages/catalogos/Empleados";
 import Camaras from "./pages/catalogos/Camaras";
+import Tarifas from "./pages/catalogos/Tarifas";
 import Usuarios from "./pages/Usuarios";
 import Despachos from "./pages/Despachos";
 import Produccion from "./pages/Produccion";
@@ -46,6 +47,7 @@ const MODULOS: Record<string, ReactElement> = {
     "/catalogos/cajas-refrigeradas": <CajasRefrigeradas />,
     "/catalogos/empleados": <Empleados />,
     "/catalogos/camaras": <Camaras />,
+    "/catalogos/tarifas": <Tarifas />,
     "/recepciones": <Recepciones />,
     // La llave debe ser idéntica a la ruta de menu.ts ("/cola")
     "/cola": <ColaCamara />,
