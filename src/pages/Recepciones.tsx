@@ -41,6 +41,10 @@ import "../styles/recepciones.css";
 // Cada proceso se recibe desde su propia fila con el botón "Recibir": el
 // modal muestra solo ese proceso.
 //
+// Lo recibido sin estar en la planeación (otra calidad o más cajas) se
+// captura desde el mismo modal (supervisor+) y aparece con el chip
+// "No planeada" al ver las confirmadas.
+//
 // El backend ya recorta por alcance de cámara: el supervisor y el operativo
 // solo ven lo asignado a sus preenfríos.
 // ============================================================================
@@ -393,6 +397,7 @@ export default function Recepciones() {
                                                     <td data-etiqueta="Estado">
                                                         <div className="estados">
                                                             <span className={`chip ${chip.clase}`}>{chip.texto}</span>
+                                                            {Number(l.origen) === 2 && <span className="chip chip--ambar">No planeada</span>}
                                                             {conDif && (
                                                                 <span className="chip chip--ambar">
                                                                     <AlertTriangle size={12} /> {difC > 0 ? "+" : ""}

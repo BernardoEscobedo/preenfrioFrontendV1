@@ -53,10 +53,11 @@ const MODULOS: Record<string, ReactElement> = {
     "/recepciones": <Recepciones />,
     // La llave debe ser idéntica a la ruta de menu.ts ("/cola")
     "/cola": <ColaCamara />,
+    "/pulpeos": <BloquesPulpeos />,
     "/movimientos": <Movimientos />,
     "/produccion": <Produccion />,
     "/despachos": <Despachos />,
-    "/pulpeos": <BloquesPulpeos />,
+    
     "/mantenimientos": <Mantenimientos />,
     "/usuarios": <Usuarios />
 };

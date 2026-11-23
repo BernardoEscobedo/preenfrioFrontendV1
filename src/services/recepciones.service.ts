@@ -1,21 +1,26 @@
 import api from "../api/axios";
 import type {
     AlertaRecepcion,
+    CatalogosNoPlaneada,
     LineaEsperada,
     RecepcionLotePayload,
+    RecepcionNoPlaneadaPayload,
     RespuestaLote,
+    RespuestaNoPlaneada,
     ResumenAlertas
 } from "../types/recepcion";
 
 // ============================================================================
 // RECEPCIONES · endpoints
 // ============================================================================
-//   GET   /recepciones/esperadas            ?todas=1 ?semana ?id_camara
-//   POST  /recepciones/lote                 recibir un camión (operativo+)
-//   GET   /recepciones/alertas              ?estado=1|2 (coordinador+)
-//   GET   /recepciones/alertas/resumen      contador (coordinador+)
-//   PATCH /recepciones/alertas/:id/atender  { comentario }
-//   PATCH /recepciones/cierres/:id/reabrir  { motivo }
+//   GET   /recepciones/esperadas                  ?todas=1 ?semana ?id_camara
+//   POST  /recepciones/lote                       recibir un camión (operativo+)
+//   GET   /recepciones/no-planeada/catalogos/:id  SKUs con lote sugerido y CEDIS (supervisor+)
+//   POST  /recepciones/no-planeada                otra calidad o más cajas (supervisor+)
+//   GET   /recepciones/alertas                    ?estado=1|2 (coordinador+)
+//   GET   /recepciones/alertas/resumen            contador (coordinador+)
+//   PATCH /recepciones/alertas/:id/atender        { comentario }
+//   PATCH /recepciones/cierres/:id/reabrir        { motivo }
 // ============================================================================
 
 export const getEsperadas = async (filtros: { todas?: boolean; semana?: number | null } = {}) => {
@@ -28,6 +33,16 @@ export const getEsperadas = async (filtros: { todas?: boolean; semana?: number |
 
 export const recibirLote = async (payload: RecepcionLotePayload) => {
     const { data } = await api.post<RespuestaLote>("/recepciones/lote", payload);
+    return data;
+};
+
+export const getCatalogosNoPlaneada = async (id_produccion: number) => {
+    const { data } = await api.get<CatalogosNoPlaneada>(`/recepciones/no-planeada/catalogos/${id_produccion}`);
+    return { skus: data?.skus ?? [], cedis: data?.cedis ?? [] };
+};
+
+export const recibirNoPlaneado = async (payload: RecepcionNoPlaneadaPayload) => {
+    const { data } = await api.post<RespuestaNoPlaneada>("/recepciones/no-planeada", payload);
     return data;
 };
 

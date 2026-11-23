@@ -11,6 +11,7 @@ import {
     RefreshCw,
     Snowflake,
     Undo2,
+    Warehouse,
     Wrench
 } from "lucide-react";
 import EncabezadoPagina from "../components/layout/EncabezadoPagina";
@@ -21,7 +22,7 @@ import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
 import { ROLES, tieneRol } from "../config/permissions";
-import { mensajeError } from "../api/axios";
+import api, { mensajeError } from "../api/axios";
 import * as ocupacionesService from "../services/ocupaciones.service";
 import { fechaCorta } from "../utils/formato";
 import type { CamaraTablero, FilaCola, FilaInventario, RespuestaIngreso, RespuestaPrioridad } from "../types/ocupacion";
@@ -31,8 +32,12 @@ import "../styles/fincas.css";
 import "../styles/cola.css";
 
 // ============================================================================
-// COLA DE CÁMARA · preenfríos
+// PROCESOS EN CÁMARA · inventario físico (preenfríos Y conservaciones)
 // ============================================================================
+// Muestra TODAS las cámaras del alcance: preenfríos y conservaciones. El
+// inventario se ve en tarimas y también a granel (cajas sin tarima):
+// "0 tar · 100 cj" es inventario, no cámara vacía.
+//
 // Se elige la cámara arriba (tarjetas con ocupación y cola). Dos apartados:
 //
 //   Cola de la cámara   lo que está DENTRO y lo que espera EN COLA, en el
@@ -80,8 +85,9 @@ export default function ColaCamara() {
 
     // ---- Carga ----
     const cargarTablero = useCallback(async () => {
-        const t = await ocupacionesService.getTablero();
-        setCamaras(t.camaras);
+        // Sin filtro de tipo: preenfríos y conservaciones del alcance
+        const { data: t } = await api.get<{ camaras: CamaraTablero[] }>("/ocupaciones/tablero");
+        setCamaras(Array.isArray(t?.camaras) ? t.camaras : []);
         setIdCamara((actual) =>
             actual !== null && t.camaras.some((c) => c.id_camara === actual) ? actual : t.camaras[0]?.id_camara ?? null
         );
@@ -148,6 +154,9 @@ export default function ColaCamara() {
     }, [cola, espacio]);
 
     const totalDentro = dentro.reduce((s, f) => s + num(f.tarimas_disponibles), 0);
+    const cajasDentro = dentro.reduce((s, f) => s + num(f.cajas_disponibles), 0);
+    const esConservacion = (c: CamaraTablero | null) => Number((c as { tipo_camara?: number } | null)?.tipo_camara) === 2;
+    const cajasCamara = (c: CamaraTablero) => num((c as { cajas_ocupadas?: number | string }).cajas_ocupadas);
 
     // ---- Acciones ----
     const alIngresar = (r: RespuestaIngreso) => {
@@ -195,7 +204,7 @@ export default function ColaCamara() {
                             onClick={() => setIdCamara(c.id_camara)}
                         >
                             <div className="cola__camara-cabeza">
-                                <Snowflake size={18} />
+                                {esConservacion(c) ? <Warehouse size={18} /> : <Snowflake size={18} />}
                                 <strong>{c.nombre_camara}</strong>
                                 {c.en_mantenimiento && (
                                     <span className="chip chip--gris">
@@ -208,7 +217,7 @@ export default function ColaCamara() {
                             </div>
                             <div className="cola__camara-datos">
                                 <span>
-                                    <strong>{num(c.tarimas_ocupadas)}</strong>/{c.capacidad_max_tarimas} dentro
+                                    <strong>{num(c.tarimas_ocupadas)}</strong>/{c.capacidad_max_tarimas} tar dentro{cajasCamara(c) > 0 ? ` · ${cajasCamara(c)} cj` : ""}
                                 </span>
                                 <span>
                                     <strong>{num(c.tarimas_en_espera)}</strong> en espera
@@ -227,7 +236,7 @@ export default function ColaCamara() {
             {camaras.length === 0 && !cargando && !error && (
                 <div className="crud__vacio">
                     <Snowflake size={40} />
-                    <p>No tienes preenfríos asignados.</p>
+                    <p>No tienes cámaras asignadas.</p>
                 </div>
             )}
 
@@ -260,10 +269,10 @@ export default function ColaCamara() {
                             <section className="panel">
                                 <div className="panel__titulo">
                                     <h2>
-                                        <Snowflake size={20} /> Procesos en {camara.nombre_camara}
+                                        {esConservacion(camara) ? <Warehouse size={20} /> : <Snowflake size={20} />} Procesos en {camara.nombre_camara}
                                     </h2>
                                     <span className="chip chip--azul">
-                                        {totalDentro}/{camara.capacidad_max_tarimas} tarimas
+                                        {totalDentro}/{camara.capacidad_max_tarimas} tarimas{cajasDentro > 0 ? ` · ${cajasDentro} cj` : ""}
                                     </span>
                                 </div>
                                 {dentro.length === 0 ? (
@@ -277,7 +286,7 @@ export default function ColaCamara() {
                                                     <th>Lote / SKU</th>
                                                     <th>Empaque</th>
                                                     <th>Cita</th>
-                                                    <th>Tarimas</th>
+                                                    <th>Inventario</th>
                                                     <th>Desde</th>
                                                     <th>Criticidad</th>
                                                 </tr>
@@ -308,7 +317,14 @@ export default function ColaCamara() {
                                                             {f.fecha_entrega ? fechaCorta(f.fecha_entrega) : "Sin cita"}
                                                         </td>
                                                         <td data-etiqueta="Tarimas">
-                                                            {num(f.tarimas_disponibles)} tar · {num(f.cajas_disponibles)} cj
+                                                            {num(f.tarimas_disponibles) > 0 ? (
+    <>{num(f.tarimas_disponibles)} tar · {num(f.cajas_disponibles)} cj</>
+) : (
+    <div className="celda-doble">
+        <span>{num(f.cajas_disponibles)} cj</span>
+        <small>A granel</small>
+    </div>
+)}
                                                         </td>
                                                         <td data-etiqueta="Desde">
                                                             {fechaCorta(f.fecha_ingreso)} {String(f.hora_ingreso ?? "").slice(0, 5)}

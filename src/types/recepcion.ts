@@ -48,6 +48,9 @@ export interface LineaEsperada {
     ultimo_no_llego: string | null;
     recepciones: Num;
     estado_recepcion: EstadoRecepcion;
+    // 1 planeada · 2 no planeada (llegó en recepción)
+    origen?: number;
+    id_produccion_origen?: number | null;
 }
 
 /** Lo que se captura por línea al recibir un camión */
@@ -86,6 +89,47 @@ export interface RespuestaLote {
     alertas: number;
     avisos: string[];
     lineas: ResultadoLinea[];
+}
+
+// ---- Recepción no planeada (otra calidad o más cajas) ----
+
+export interface SkuNoPlaneado {
+    id_sku: number;
+    codigo_sku: string;
+    calidad: string;
+    turno: number;
+    /** Lote que le tocaría con su turno (fn_generar_lote) */
+    lote_sugerido: string;
+}
+
+export interface CatalogosNoPlaneada {
+    skus: SkuNoPlaneado[];
+    cedis: { id_cc: number; cliente: string; cedis: string; acronimo: string }[];
+}
+
+export interface LineaNoPlaneada {
+    id_sku: number;
+    id_cc: number;
+    cajas: number;
+    tarimas: number;
+    codigo_lote: string;
+}
+
+export interface RecepcionNoPlaneadaPayload {
+    id_produccion_origen: number;
+    fecha_recepcion: string;
+    hora_recepcion: string;
+    id_camara: number | null;
+    temperatura: number | null;
+    motivo: string;
+    lineas: LineaNoPlaneada[];
+}
+
+export interface RespuestaNoPlaneada {
+    mensaje: string;
+    alertas: number;
+    avisos: string[];
+    lineas: { id_produccion: number; codigo_lote: string; codigo_sku: string; cajas: number; tarimas: number }[];
 }
 
 /** Alerta de diferencia o "no llegó" para el coordinador */
