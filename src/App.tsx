@@ -27,6 +27,7 @@ import ColaCamara from "./pages/ColaCamara";
 import Movimientos from "./pages/Movimientos";
 import BloquesPulpeos from "./pages/BloquesPulpeos";
 import Mantenimientos from "./pages/Mantenimientos";
+import CostosTransporte from "./pages/CostosTransporte";
 
 // ============================================================================
 // RUTAS
@@ -57,7 +58,7 @@ const MODULOS: Record<string, ReactElement> = {
     "/movimientos": <Movimientos />,
     "/produccion": <Produccion />,
     "/despachos": <Despachos />,
-    
+    "/costos-transporte": <CostosTransporte />,   
     "/mantenimientos": <Mantenimientos />,
     "/usuarios": <Usuarios />
 };

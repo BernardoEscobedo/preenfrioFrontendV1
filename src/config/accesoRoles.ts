@@ -13,11 +13,11 @@
 
 export const RUTAS_POR_ROL: Record<number, string[]> = {
     // Coordinador de transporte Chiapas: solo tarifas del flete y sus motivos
-    5: ["/tarifas"],
+    5: ["/costos-transporte"],
     // Coordinador de transporte Colima: preenfríos arrendados
-    6: ["/produccion", "/recepciones", "/despachos", "/tarifas"],
+    6: ["/produccion", "/recepciones", "/despachos", "/costos-transporte"],
     // Coordinador de transporte Tabasco: todo directo de finca
-    7: ["/produccion", "/despachos", "/tarifas"]
+    7: ["/produccion", "/despachos", "/costos-transporte"],
 };
 
 /** ¿El rol tiene lista de rutas permitidas? */

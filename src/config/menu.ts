@@ -27,6 +27,9 @@ import type { Usuario } from "../types/auth";
 //   requiere   condición extra (por ejemplo, acceso a tarifas). Si viene,
 //              también se debe cumplir.
 //
+// La ruta debe ser IDÉNTICA a la llave de MODULOS en App.tsx; si no, la
+// pantalla sale "en construcción".
+//
 // Ocultar la opción es solo comodidad; quien protege de verdad es el backend.
 // ============================================================================
 
@@ -52,7 +55,7 @@ export const MENU: ItemMenu[] = [
     { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, rolMinimo: ROLES.OPERATIVO },
     {
         etiqueta: "Costos de transporte",
-        ruta: "/tarifas",
+        ruta: "/costos-transporte",
         icono: Receipt,
         rolMinimo: ROLES.COORDINADOR,
         requiere: (u) => puedeTarifas(u, "ver")
