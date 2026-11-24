@@ -9,26 +9,30 @@ import type {
 // ============================================================================
 // DESPACHO EN UN PASO · endpoints
 // ============================================================================
-//   GET  /despachos/clientes-disponibles     destinos con fruta en cámara
-//   GET  /despachos/clientes-directo         destinos con fruta directa
-//   GET  /despachos/tarimas?id_cc&todos      tarimas de bloque + directo
+//   GET  /despachos/clientes-disponibles     destinos con fruta RECIBIDA en cámara
+//   GET  /despachos/clientes-directo         destinos con fruta directa (sin recibir)
+//   GET  /despachos/tarimas?id_cc&todos      tarimas de bloque + granel + directo
 //   POST /despachos/completo                 registra y CIERRA (operativo+)
 // ============================================================================
 
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
-/** Destinos con fruta en cámara y/o directa, combinados en una lista. */
+/**
+ * Destinos con fruta en cámara y/o directa, combinados en una lista.
+ *   con_directo  → además tiene fruta directa de finca
+ *   solo_directo → SOLO tiene fruta directa (nada recibido): se pinta amarillo
+ */
 export const getClientesDisponibles = async (): Promise<ClienteDisponible[]> => {
     const [camara, directo] = await Promise.all([
         api.get<ClienteDisponible[]>("/despachos/clientes-disponibles"),
         api.get<ClienteDisponible[]>("/despachos/clientes-directo").catch(() => ({ data: [] as ClienteDisponible[] }))
     ]);
     const m = new Map<number, ClienteDisponible>();
-    for (const c of Array.isArray(camara.data) ? camara.data : []) m.set(c.id_cc, { ...c });
+    for (const c of Array.isArray(camara.data) ? camara.data : []) m.set(c.id_cc, { ...c, solo_directo: false });
     for (const c of Array.isArray(directo.data) ? directo.data : []) {
         const a = m.get(c.id_cc);
         if (!a) {
-            m.set(c.id_cc, { ...c, con_directo: true });
+            m.set(c.id_cc, { ...c, con_directo: true, solo_directo: true });
             continue;
         }
         a.procesos = num(a.procesos) + num(c.procesos);
@@ -38,7 +42,8 @@ export const getClientesDisponibles = async (): Promise<ClienteDisponible[]> => 
         if (c.fecha_entrega_proxima && (!a.fecha_entrega_proxima || c.fecha_entrega_proxima < a.fecha_entrega_proxima))
             a.fecha_entrega_proxima = c.fecha_entrega_proxima;
     }
-    return [...m.values()];
+    // Primero lo recibido; al final lo que solo es directo
+    return [...m.values()].sort((a, b) => Number(Boolean(a.solo_directo)) - Number(Boolean(b.solo_directo)));
 };
 
 export const getFruta = async (id_cc: number, todos: boolean): Promise<FrutaDisponible> => {
@@ -48,6 +53,7 @@ export const getFruta = async (id_cc: number, todos: boolean): Promise<FrutaDisp
     return {
         bloques: data?.bloques ?? [],
         sin_bloque: data?.sin_bloque ?? { lotes: 0, cajas: 0 },
+        granel: data?.granel ?? [],
         directo: data?.directo ?? []
     };
 };

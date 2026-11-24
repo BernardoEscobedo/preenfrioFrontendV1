@@ -66,7 +66,7 @@
     color: #fff;
     background:
         linear-gradient(180deg, rgba(5, 26, 21, 0.82) 0%, rgba(5, 26, 21, 0.9) 60%, rgba(5, 26, 21, 0.96) 100%),
-        url("/SIDEBAR_DASHBOARD.jpeg") center / cover no-repeat,
+        url("/SIDEBAR_DASHBOARD.png") center / cover no-repeat,
         var(--verde-900);
     box-shadow: 4px 0 24px rgba(0, 0, 0, 0.18);
     transition: transform 0.25s ease;
@@ -249,7 +249,7 @@
     overflow: hidden;
     background:
         linear-gradient(90deg, rgba(5, 26, 21, 0.92) 0%, rgba(5, 26, 21, 0.72) 45%, rgba(5, 26, 21, 0.35) 100%),
-        url("/HEADER_DASHBOARD.jpeg") center 60% / cover no-repeat,
+        url("/HEADER_DASHBOARD.png") center 60% / cover no-repeat,
         var(--verde-900);
     box-shadow: var(--sombra);
 }
