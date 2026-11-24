@@ -44,7 +44,9 @@ import "../../styles/despachoTarimas.css";
 // ASISTENTE DE DESPACHO · operativo+
 // ============================================================================
 //   1 Destino     cliente/CEDIS al que va el camión
-//   2 Fruta       · Tarimas en cámara: tarimas de los bloques (enteras)
+//   2 Fruta       · Tarimas en cámara: tarimas de los bloques (enteras).
+//                   Sin "otros clientes" solo salen las tarimas con fruta
+//                   del destino, aunque el bloque sea mixto.
 //                 · Directo de finca: producción sin preenfrío (por cajas)
 //                 Un mismo camión puede llevar de las dos.
 //   3 Línea       línea fletera registrada
@@ -796,8 +798,9 @@ const directoVisibles = useMemo(() => {
                                         <p className="pieza__vacio">Ninguna tarima coincide con "{buscarFruta}".</p>
                                     ) : (
                                         <div className="dt__bloques">
-                                            {bloques.map((b) => {
+                                            {bloquesVisibles.map((b) => {
                                                 const todasDentro = b.tarimas.every((t) => elegidas.has(t.id_tarima));
+                                                const ocultas = Number((b.tarimas[0] as unknown as { ocultas_bloque?: number } | undefined)?.ocultas_bloque ?? 0);
                                                 return (
                                                     <div key={b.id_bloque} className="dt__bloque">
                                                         <div className="dt__bloque-cabeza">
@@ -811,6 +814,11 @@ const directoVisibles = useMemo(() => {
                                                             </button>
                                                         </div>
                                                         <div className="dt__rejilla">{b.tarimas.map(tarjetaTarima)}</div>
+                                                        {!todos && ocultas > 0 && (
+                                                            <small className="pieza__vacio">
+                                                                {ocultas} tarima(s) de otro cliente oculta(s) en este bloque. Activa “Incluir fruta de otros clientes” para verlas.
+                                                            </small>
+                                                        )}
                                                     </div>
                                                 );
                                             })}
