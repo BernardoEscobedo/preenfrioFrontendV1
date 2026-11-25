@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import PaginaPendiente from "./pages/PaginaPendiente";
+import SinAcceso from "./pages/SinAcceso";
 import RutaProtegida from "./components/RutaProtegida";
 import MainLayout from "./layouts/MainLayout";
 import { RUTAS_MENU } from "./config/menu";
@@ -30,12 +31,15 @@ import Mantenimientos from "./pages/Mantenimientos";
 import CostosTransporte from "./pages/CostosTransporte";
 
 // ============================================================================
-// RUTAS
+// RUTAS (permisos por usuario)
 // ============================================================================
-// PARA AGREGAR UN MÓDULO NUEVO: solo se agrega una línea en MODULOS con su
-// ruta (la misma de menu.ts). Lo que no esté aquí muestra "en construcción".
+// Cada ruta exige el permiso "ver" de su módulo (config/menu.ts). Las de
+// permiso null son solo del administrador. Sin ningún módulo → /sin-acceso.
+//
+// PARA AGREGAR UN MÓDULO NUEVO: una línea en MODULOS con su ruta (la misma
+// de menu.ts) y su permiso en menu.ts. Lo que no esté aquí muestra
+// "en construcción".
 // ============================================================================
-
 
 const MODULOS: Record<string, ReactElement> = {
     "/catalogos/productores": <Productores />,
@@ -52,43 +56,38 @@ const MODULOS: Record<string, ReactElement> = {
     "/catalogos/tarifas": <Tarifas />,
     "/catalogos/motivos-desviacion": <MotivosDesviacion />,
     "/recepciones": <Recepciones />,
-    // La llave debe ser idéntica a la ruta de menu.ts ("/cola")
     "/cola": <ColaCamara />,
     "/pulpeos": <BloquesPulpeos />,
     "/movimientos": <Movimientos />,
     "/produccion": <Produccion />,
     "/despachos": <Despachos />,
-    "/costos-transporte": <CostosTransporte />,   
+    "/costos-transporte": <CostosTransporte />,
     "/mantenimientos": <Mantenimientos />,
     "/usuarios": <Usuarios />
 };
 
-
 const RUTAS = RUTAS_MENU.filter((r) => r.ruta !== "/");
-
 
 export default function App() {
     return (
         <Routes>
             <Route path="/login" element={<Login />} />
 
-
             <Route element={<RutaProtegida />}>
                 <Route element={<MainLayout />}>
-                    <Route index element={<Dashboard />} />
+                    <Route element={<RutaProtegida permiso="inicio.ver" />}>
+                        <Route index element={<Dashboard />} />
+                    </Route>
 
+                    <Route path="/sin-acceso" element={<SinAcceso />} />
 
                     {RUTAS.map((r) => (
-                        <Route key={r.ruta} element={<RutaProtegida rolMinimo={r.rolMinimo} />}>
-                            <Route
-                                path={r.ruta}
-                                element={MODULOS[r.ruta] ?? <PaginaPendiente titulo={r.etiqueta} />}
-                            />
+                        <Route key={r.ruta} element={<RutaProtegida permiso={r.permiso} soloAdmin={r.permiso === null} />}>
+                            <Route path={r.ruta} element={MODULOS[r.ruta] ?? <PaginaPendiente titulo={r.etiqueta} />} />
                         </Route>
                     ))}
                 </Route>
             </Route>
-
 
             <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

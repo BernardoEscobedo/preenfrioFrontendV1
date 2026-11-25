@@ -1,48 +1,30 @@
 // ============================================================================
-// ACCESO POR ROL · qué módulos ve cada rol restringido
+// ACCESO POR ROL · OBSOLETO (permisos por usuario)
 // ============================================================================
-// Los roles que NO están aquí siguen con la regla de siempre (nivel del rol
-// + rolMinimo/requiere de cada opción del menú).
+// Las pantallas ya no se limitan por rol: se asignan por usuario en
+// Usuarios › Permisos y las revisan RutaProtegida y Sidebar con los
+// permisos de la sesión (AuthContext › puedeHacer).
 //
-// Los que SÍ están aquí solo ven las rutas de su lista, aunque su nivel les
-// diera para más. Lo usan Sidebar (qué opciones se pintan) y RutaProtegida
-// (a dónde puede entrar, aunque escriba la URL a mano).
-//
-// ⚠️ Las rutas deben ser las mismas de menu.ts.
+// Se conservan estas funciones para no romper los archivos que todavía las
+// importan; ya no restringen nada. Se borran al terminar la migración.
 // ============================================================================
 
-export const RUTAS_POR_ROL: Record<number, string[]> = {
-    // Coordinador de transporte Chiapas: solo tarifas del flete y sus motivos
-    5: ["/costos-transporte"],
-    // Coordinador de transporte Colima: preenfríos arrendados
-    6: ["/produccion", "/recepciones", "/despachos", "/costos-transporte"],
-    // Coordinador de transporte Tabasco: todo directo de finca
-    7: ["/produccion", "/despachos", "/costos-transporte"],
-};
+export const RUTAS_POR_ROL: Record<number, string[]> = {};
 
-/** ¿El rol tiene lista de rutas permitidas? */
-export const rolRestringido = (idRole: number | undefined | null) =>
-    RUTAS_POR_ROL[Number(idRole)] !== undefined;
+/** Obsoleto: ningún rol tiene lista de rutas. */
+export const rolRestringido = (_idRole: number | undefined | null) => false;
 
-/** ¿Ese rol puede entrar a esa ruta? Los roles sin lista pueden todo. */
-export const rutaPermitida = (idRole: number | undefined | null, ruta: string) => {
-    const lista = RUTAS_POR_ROL[Number(idRole)];
-    if (!lista) return true;
-    return lista.some((r) => ruta === r || ruta.startsWith(`${r}/`));
-};
+/** Obsoleto: la ruta la decide el permiso del usuario. */
+export const rutaPermitida = (_idRole: number | undefined | null, _ruta: string) => true;
 
-/** Primera pantalla del rol restringido (a donde cae al iniciar sesión). */
-export const inicioDelRol = (idRole: number | undefined | null) =>
-    RUTAS_POR_ROL[Number(idRole)]?.[0] ?? "/";
+/** Obsoleto: siempre al inicio; RutaProtegida lleva a la primera pantalla permitida. */
+export const inicioDelRol = (_idRole: number | undefined | null) => "/";
 
 // ----------------------------------------------------------------------------
-// PRODUCCIÓN · quién sube la producción del día
+// PRODUCCIÓN · quién importa el Excel
 // ----------------------------------------------------------------------------
-// Los coordinadores de transporte NO importan el Excel: solo asignan
-// preenfrío (o la dejan sin preenfrío para despacho directo).
-// El backend aplica la misma regla (produccionImportacion.route.js).
-
+// TRANSICIÓN: se conserva por rol hasta migrar la pantalla de Producción al
+// permiso "produccion.importar".
 export const ROLES_SIN_IMPORTAR = [5, 6, 7];
 
-export const puedeImportarProduccion = (idRole: number | undefined | null) =>
-    !ROLES_SIN_IMPORTAR.includes(Number(idRole));
+export const puedeImportarProduccion = (idRole: number | undefined | null) => !ROLES_SIN_IMPORTAR.includes(Number(idRole));

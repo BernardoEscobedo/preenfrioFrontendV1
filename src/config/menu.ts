@@ -13,9 +13,6 @@ import {
     Users,
     Wrench
 } from "lucide-react";
-import { ROLES, puedeTarifas } from "./permissions";
-import type { Rol } from "./permissions";
-import type { Usuario } from "../types/auth";
 
 // ============================================================================
 // MENÚ LATERAL
@@ -23,9 +20,8 @@ import type { Usuario } from "../types/auth";
 // Una sola fuente para el menú Y para las rutas: App.tsx genera las rutas a
 // partir de esta lista.
 //
-//   rolMinimo  nivel mínimo (1 admin · 2 coordinador · 3 supervisor · 4 operativo)
-//   requiere   condición extra (por ejemplo, acceso a tarifas). Si viene,
-//              también se debe cumplir.
+//   permiso   clave 'modulo.ver' que necesita para VER la pantalla
+//             (Usuarios › Permisos). null = solo administrador.
 //
 // La ruta debe ser IDÉNTICA a la llave de MODULOS en App.tsx; si no, la
 // pantalla sale "en construcción".
@@ -36,8 +32,8 @@ import type { Usuario } from "../types/auth";
 export interface SubItemMenu {
     etiqueta: string;
     ruta: string;
-    rolMinimo: Rol;
-    requiere?: (usuario: Usuario | null) => boolean;
+    /** null = solo administrador */
+    permiso: string | null;
 }
 
 export interface ItemMenu extends SubItemMenu {
@@ -46,54 +42,38 @@ export interface ItemMenu extends SubItemMenu {
 }
 
 export const MENU: ItemMenu[] = [
-    { etiqueta: "Inicio", ruta: "/", icono: Home, rolMinimo: ROLES.OPERATIVO },
-    { etiqueta: "Producción", ruta: "/produccion", icono: Factory, rolMinimo: ROLES.OPERATIVO },
-    { etiqueta: "Recepciones", ruta: "/recepciones", icono: Truck, rolMinimo: ROLES.OPERATIVO },
-    { etiqueta: "Bloques y pulpeos", ruta: "/pulpeos", icono: Thermometer, rolMinimo: ROLES.OPERATIVO },
-    { etiqueta: "Procesos en cámara", ruta: "/cola", icono: ListOrdered, rolMinimo: ROLES.OPERATIVO },
-    { etiqueta: "Movimientos", ruta: "/movimientos", icono: ArrowLeftRight, rolMinimo: ROLES.OPERATIVO },
-    { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, rolMinimo: ROLES.OPERATIVO },
-    {
-        etiqueta: "Costos de transporte",
-        ruta: "/costos-transporte",
-        icono: Receipt,
-        rolMinimo: ROLES.COORDINADOR,
-        requiere: (u) => puedeTarifas(u, "ver")
-    },
-    { etiqueta: "Mantenimientos", ruta: "/mantenimientos", icono: Wrench, rolMinimo: ROLES.OPERATIVO },
+    { etiqueta: "Inicio", ruta: "/", icono: Home, permiso: "inicio.ver" },
+    { etiqueta: "Producción", ruta: "/produccion", icono: Factory, permiso: "produccion.ver" },
+    { etiqueta: "Recepciones", ruta: "/recepciones", icono: Truck, permiso: "recepciones.ver" },
+    { etiqueta: "Bloques y pulpeos", ruta: "/pulpeos", icono: Thermometer, permiso: "pulpeos.ver" },
+    { etiqueta: "Procesos en cámara", ruta: "/cola", icono: ListOrdered, permiso: "cola.ver" },
+    { etiqueta: "Movimientos", ruta: "/movimientos", icono: ArrowLeftRight, permiso: "movimientos.ver" },
+    { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, permiso: "despachos.ver" },
+    { etiqueta: "Costos de transporte", ruta: "/costos-transporte", icono: Receipt, permiso: "costos.ver" },
+    { etiqueta: "Mantenimientos", ruta: "/mantenimientos", icono: Wrench, permiso: "mantenimientos.ver" },
     {
         etiqueta: "Catálogos",
         ruta: "/catalogos",
         icono: Database,
-        rolMinimo: ROLES.COORDINADOR,
+        permiso: "",
         hijos: [
-            { etiqueta: "Productores", ruta: "/catalogos/productores", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Fincas", ruta: "/catalogos/fincas", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "SKU", ruta: "/catalogos/sku", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Clientes / CEDIS", ruta: "/catalogos/cedis", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Transportes", ruta: "/catalogos/transportes", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Líneas fleteras", ruta: "/catalogos/lineas-fleteras", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Operadores", ruta: "/catalogos/operadores", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Tractocamiones", ruta: "/catalogos/tractocamiones", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Cajas refrigeradas", ruta: "/catalogos/cajas-refrigeradas", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Cámaras", ruta: "/catalogos/camaras", rolMinimo: ROLES.COORDINADOR },
-            { etiqueta: "Empleados", ruta: "/catalogos/empleados", rolMinimo: ROLES.COORDINADOR },
-            {
-                etiqueta: "Rutas y tarifas",
-                ruta: "/catalogos/tarifas",
-                rolMinimo: ROLES.COORDINADOR,
-                requiere: (u) => puedeTarifas(u, "ver")
-            },
-            {
-                etiqueta: "Motivos de desviación",
-                ruta: "/catalogos/motivos-desviacion",
-                rolMinimo: ROLES.COORDINADOR,
-                requiere: (u) => puedeTarifas(u, "ver")
-            }
+            { etiqueta: "Productores", ruta: "/catalogos/productores", permiso: "cat_productores.ver" },
+            { etiqueta: "Fincas", ruta: "/catalogos/fincas", permiso: "cat_fincas.ver" },
+            { etiqueta: "SKU", ruta: "/catalogos/sku", permiso: "cat_sku.ver" },
+            { etiqueta: "Clientes / CEDIS", ruta: "/catalogos/cedis", permiso: "cat_cedis.ver" },
+            { etiqueta: "Transportes", ruta: "/catalogos/transportes", permiso: "cat_transportes.ver" },
+            { etiqueta: "Líneas fleteras", ruta: "/catalogos/lineas-fleteras", permiso: "cat_lineas.ver" },
+            { etiqueta: "Operadores", ruta: "/catalogos/operadores", permiso: "cat_operadores.ver" },
+            { etiqueta: "Tractocamiones", ruta: "/catalogos/tractocamiones", permiso: "cat_tractos.ver" },
+            { etiqueta: "Cajas refrigeradas", ruta: "/catalogos/cajas-refrigeradas", permiso: "cat_cajas.ver" },
+            { etiqueta: "Cámaras", ruta: "/catalogos/camaras", permiso: "cat_camaras.ver" },
+            { etiqueta: "Empleados", ruta: "/catalogos/empleados", permiso: "cat_empleados.ver" },
+            { etiqueta: "Rutas y tarifas", ruta: "/catalogos/tarifas", permiso: "cat_tarifas.ver" },
+            { etiqueta: "Motivos de desviación", ruta: "/catalogos/motivos-desviacion", permiso: "cat_motivos.ver" }
         ]
     },
-    { etiqueta: "Usuarios", ruta: "/usuarios", icono: Users, rolMinimo: ROLES.ADMIN },
-    { etiqueta: "Bajas e historial", ruta: "/bajas", icono: History, rolMinimo: ROLES.ADMIN }
+    { etiqueta: "Usuarios", ruta: "/usuarios", icono: Users, permiso: null },
+    { etiqueta: "Bajas e historial", ruta: "/bajas", icono: History, permiso: null }
 ];
 
 /** Todas las rutas navegables (los grupos no son página: sus hijos sí). */

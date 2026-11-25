@@ -1,19 +1,22 @@
 import type { Usuario } from "../types/auth";
 
 // ============================================================================
-// ROLES · réplica de la tabla roles (backend: jwt.middleware.js)
+// PERMISOS
 // ============================================================================
-// Los permisos se deciden por NIVEL, no por el id del rol:
-//   nivel 1 Admin ⊂ 2 Coordinador ⊂ 3 Supervisor ⊂ 4 Operativo
-// Menor nivel = más privilegios.
+// v3 · PERMISOS POR USUARIO
+//   Lo que cada quien ve y hace ya no sale del rol: el administrador lo
+//   asigna a mano (Usuarios › Permisos). En las pantallas se pregunta con:
 //
-// Cada rol además declara:
-//   soloLectura  ve, pero no registra ni modifica (analista)
-//   region       Chiapas / Colima / Tabasco (null = todas)
-//   tarifas      null · "ver" · "capturar" · "autorizar"
+//     const { puedeHacer, esAdmin } = useAuth();
+//     puedeHacer("despachos.despachar")
 //
-// ⚠️ Solo decide QUÉ SE MUESTRA. La seguridad real está en el backend, que
-// lee estos mismos datos de la tabla roles.
+//   El ROL queda solo como PUESTO (nombre para mostrar).
+//
+// TRANSICIÓN: tieneRol, puede, puedeTarifas y regionDe siguen respondiendo
+// por rol para los botones de las pantallas que todavía no se migran. El
+// backend ya decide por permiso en las rutas migradas.
+//
+// ⚠️ Solo decide QUÉ SE MUESTRA. La seguridad real está en el backend.
 // ============================================================================
 
 /** Niveles. Se conserva el nombre ROLES por compatibilidad con el código. */
@@ -36,7 +39,7 @@ interface DefinicionRol {
     tarifas: PermisoTarifas;
 }
 
-/** Mismo contenido que la tabla roles (Preenfrio_roles_v2.sql). */
+/** Puestos (tabla roles). Solo para mostrar y para pantallas sin migrar. */
 export const DEFINICION_ROL: Record<number, DefinicionRol> = {
     1: { nombre: "Administrador", nivel: 1, soloLectura: false, region: null, tarifas: "autorizar" },
     2: { nombre: "Coordinador de preenfríos", nivel: 2, soloLectura: false, region: "Chiapas", tarifas: null },
@@ -54,24 +57,38 @@ export const NOMBRE_ROL: Record<number, string> = Object.fromEntries(
     Object.entries(DEFINICION_ROL).map(([id, d]) => [id, d.nombre])
 );
 
+// ----------------------------------------------------------------------------
+// Permisos por usuario (nuevo)
+// ----------------------------------------------------------------------------
+export interface AccesoUsuario {
+    es_admin: boolean;
+    permisos: Set<string>;
+    zonas: number[];
+    camaras: number[];
+}
+
+export const ACCESO_VACIO: AccesoUsuario = { es_admin: false, permisos: new Set(), zonas: [], camaras: [] };
+
+/** ¿Tiene la clave? (el admin siempre). Varias claves = al menos una. */
+export const tienePermiso = (acceso: AccesoUsuario | null, ...claves: string[]): boolean =>
+    Boolean(acceso && (acceso.es_admin || claves.some((c) => acceso.permisos.has(c))));
+
+// ----------------------------------------------------------------------------
+// Por rol (TRANSICIÓN: pantallas que todavía no se migran)
+// ----------------------------------------------------------------------------
 const definicion = (usuario: Usuario | null) => (usuario ? DEFINICION_ROL[Number(usuario.id_role)] ?? null : null);
 
 /** Nivel del usuario (4 si el rol no está en la tabla). */
 export const nivelDe = (usuario: Usuario | null): number => definicion(usuario)?.nivel ?? 4;
 
-/** ¿El usuario tiene al menos el nivel indicado? (para VER módulos y páginas) */
-export const tieneRol = (usuario: Usuario | null, rolMinimo: Rol): boolean =>
-    usuario !== null && nivelDe(usuario) <= rolMinimo;
+/** ¿El usuario tiene al menos el nivel indicado? */
+export const tieneRol = (usuario: Usuario | null, rolMinimo: Rol): boolean => usuario !== null && nivelDe(usuario) <= rolMinimo;
 
 /** ¿El rol es de solo lectura? */
 export const esSoloLectura = (usuario: Usuario | null): boolean => Boolean(definicion(usuario)?.soloLectura);
 
-/**
- * ¿Puede HACER algo que exige ese nivel? Igual que tieneRol, pero un rol de
- * solo lectura nunca puede. Úsalo para mostrar botones de crear/editar/borrar.
- */
-export const puede = (usuario: Usuario | null, rolMinimo: Rol): boolean =>
-    tieneRol(usuario, rolMinimo) && !esSoloLectura(usuario);
+/** ¿Puede HACER algo que exige ese nivel? */
+export const puede = (usuario: Usuario | null, rolMinimo: Rol): boolean => tieneRol(usuario, rolMinimo) && !esSoloLectura(usuario);
 
 const ORDEN_TARIFAS = { ver: 1, capturar: 2, autorizar: 3 } as const;
 
@@ -83,3 +100,6 @@ export const puedeTarifas = (usuario: Usuario | null, minimo: Exclude<PermisoTar
 
 /** Región del usuario (null = todas). */
 export const regionDe = (usuario: Usuario | null) => definicion(usuario)?.region ?? null;
+
+// Se conservan aquí para los archivos que los importan desde permissions
+export { RUTAS_POR_ROL, rolRestringido, rutaPermitida, inicioDelRol, ROLES_SIN_IMPORTAR, puedeImportarProduccion } from "./accesoRoles";
