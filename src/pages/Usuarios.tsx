@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     KeyRound,
+    LockKeyhole,
     MapPin,
     Pencil,
     Plus,
@@ -16,6 +17,7 @@ import EncabezadoPagina from "../components/layout/EncabezadoPagina";
 import UsuarioFormulario from "../components/usuarios/UsuarioFormulario";
 import ModalPassword from "../components/usuarios/ModalPassword";
 import ModalZonaTrabajo from "../components/usuarios/ModalZonaTrabajo";
+import ModalPermisos from "../components/usuarios/ModalPermisos";
 import ModalMotivo from "../components/ui/ModalMotivo";
 import ModalConfirmar from "../components/ui/ModalConfirmar";
 import Avisos from "../components/ui/Avisos";
@@ -32,9 +34,15 @@ import "../styles/usuarios.css";
 // USUARIOS · solo ADMIN
 // ============================================================================
 //   Alta, edición, zona de trabajo, contraseña     ✔
+//   Permisos (por usuario)                         zonas, cámaras, módulos y acciones
 //   Deshabilitar (motivo obligatorio)              queda en el historial
 //   Habilitar   (motivo opcional)                  queda en el historial
 //   Eliminar                                        solo cuentas sin registros
+//
+// PERMISOS POR USUARIO (fase 1): el botón del candado abre la asignación a
+// mano de zonas, cámaras, módulos y acciones. El administrador tiene acceso
+// a todo. Mientras no se termine la fase 2, lo que ve cada usuario todavía
+// sale de su rol.
 //
 // Protecciones que también aplica el backend:
 //   · No puedes deshabilitarte ni eliminarte a ti mismo.
@@ -48,6 +56,7 @@ type Modal =
     | { tipo: "formulario"; cuenta: UsuarioCuenta | null }
     | { tipo: "password"; cuenta: UsuarioCuenta }
     | { tipo: "zona"; cuenta: UsuarioCuenta }
+    | { tipo: "permisos"; cuenta: UsuarioCuenta }
     | { tipo: "deshabilitar"; cuenta: UsuarioCuenta }
     | { tipo: "habilitar"; cuenta: UsuarioCuenta }
     | { tipo: "eliminar"; cuenta: UsuarioCuenta }
@@ -67,17 +76,15 @@ const sinZona = (u: UsuarioCuenta) =>
 export default function Usuarios() {
     const { usuario: sesion, refrescarPerfil } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-
     const [cuentas, setCuentas] = useState<UsuarioCuenta[]>([]);
     const [roles, setRoles] = useState<RolCatalogo[]>([]);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
-
     const [busqueda, setBusqueda] = useState("");
     const [filtro, setFiltro] = useState<FiltroEstado>("activas");
     const [filtroRol, setFiltroRol] = useState(0);
-
     const [modal, setModal] = useState<Modal>(null);
+
     const cerrarModal = () => setModal(null);
 
     // ---- Carga ----
@@ -116,13 +123,11 @@ export default function Usuarios() {
 
     const visibles = useMemo(() => {
         const texto = normalizar(busqueda.trim());
-
         return cuentas.filter((u) => {
             if (filtro === "activas" && Number(u.estado) !== 1) return false;
             if (filtro === "deshabilitadas" && Number(u.estado) !== 0) return false;
             if (filtroRol && u.id_role !== filtroRol) return false;
             if (!texto) return true;
-
             return normalizar(
                 [u.usuario, u.nombre_empleado, u.apellidos_empleado, u.rol, u.zona].join(" ")
             ).includes(texto);
@@ -137,7 +142,6 @@ export default function Usuarios() {
         mostrar("exito", mensaje);
         extra.filter((a): a is string => Boolean(a)).forEach((a) => mostrar("info", a));
         cargar();
-
         // Si se editó la propia cuenta, el menú y el saludo se actualizan
         if (cuenta && esUnoMismo(cuenta)) refrescarPerfil().catch(() => undefined);
     };
@@ -163,7 +167,7 @@ export default function Usuarios() {
     // ---- Vista ----
     return (
         <div className="crud">
-            <EncabezadoPagina titulo="Usuarios" subtitulo="Cuentas de acceso, roles y zonas de trabajo">
+            <EncabezadoPagina titulo="Usuarios" subtitulo="Cuentas de acceso, permisos y zonas de trabajo">
                 <button
                     type="button"
                     className="boton-encabezado boton-encabezado--primario"
@@ -317,7 +321,6 @@ export default function Usuarios() {
                                     const empleadoDeBaja = Number(u.empleado_estado) === 0;
                                     const yo = esUnoMismo(u);
                                     const camaras = Number(u.camaras_asignadas);
-
                                     return (
                                         <tr key={u.id_usuario} className={activa ? "" : "fila--baja"}>
                                             <td data-etiqueta="Cuenta">
@@ -372,7 +375,16 @@ export default function Usuarios() {
                                                 >
                                                     <Pencil size={18} />
                                                 </button>
-
+                                                <button
+                                                    type="button"
+                                                    className="boton-icono"
+                                                    onClick={() => setModal({ tipo: "permisos", cuenta: u })}
+                                                    disabled={!activa}
+                                                    title={activa ? "Permisos" : "Habilita la cuenta para asignarle permisos"}
+                                                    aria-label={`Permisos de ${u.usuario}`}
+                                                >
+                                                    <LockKeyhole size={18} />
+                                                </button>
                                                 {!u.alcance_total && (
                                                     <button
                                                         type="button"
@@ -384,7 +396,6 @@ export default function Usuarios() {
                                                         <MapPin size={18} />
                                                     </button>
                                                 )}
-
                                                 <button
                                                     type="button"
                                                     className="boton-icono"
@@ -394,7 +405,6 @@ export default function Usuarios() {
                                                 >
                                                     <KeyRound size={18} />
                                                 </button>
-
                                                 {activa ? (
                                                     <button
                                                         type="button"
@@ -422,7 +432,6 @@ export default function Usuarios() {
                                                         <UserCheck size={18} />
                                                     </button>
                                                 )}
-
                                                 <button
                                                     type="button"
                                                     className="boton-icono boton-icono--peligro"
@@ -468,6 +477,15 @@ export default function Usuarios() {
                 <ModalZonaTrabajo
                     cuenta={modal.cuenta}
                     onGuardado={(mensaje, extra) => terminar(mensaje, extra)}
+                    onCerrar={cerrarModal}
+                />
+            )}
+
+            {modal?.tipo === "permisos" && (
+                <ModalPermisos
+                    id_usuario={modal.cuenta.id_usuario}
+                    id_usuario_sesion={sesion?.id_usuario ?? null}
+                    onGuardado={(mensaje, extra) => terminar(mensaje, extra, modal.cuenta)}
                     onCerrar={cerrarModal}
                 />
             )}
