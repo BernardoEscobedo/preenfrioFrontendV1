@@ -5,6 +5,7 @@ import { useAuth } from "../../context/AuthContext";
 import { MENU } from "../../config/menu";
 import type { SubItemMenu } from "../../config/menu";
 import { NOMBRE_ROL } from "../../config/permissions";
+import SelectorZona from "./SelectorZona";
 
 // ============================================================================
 // MENÚ LATERAL (permisos por usuario)
@@ -13,6 +14,7 @@ import { NOMBRE_ROL } from "../../config/permissions";
 // Cada opción se ve si el usuario tiene su permiso de "ver" (Usuarios ›
 // Permisos). Las de permiso null (Usuarios, Bajas) son solo del admin. Un
 // grupo se ve si alguno de sus hijos se ve. El admin ve todo.
+// Abajo, el selector de ZONA DE TRABAJO (solo si tiene más de una zona).
 // En pantallas angostas es un cajón que se abre con el botón ☰.
 // ============================================================================
 
@@ -119,6 +121,7 @@ export default function Sidebar({ abierto, onCerrar }: Props) {
                 </nav>
 
                 <div className="sidebar__pie">
+                    <SelectorZona />
                     <div className="sidebar__usuario">
                         <span className="sidebar__avatar">{iniciales || "?"}</span>
                         <div>

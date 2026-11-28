@@ -71,5 +71,7 @@ export interface MisPermisos {
     es_admin: boolean;
     permisos: string[];
     zonas: number[];
+    /** Nombres de sus zonas (selector de zona de trabajo) */
+    zonas_detalle?: ZonaPermiso[];
     camaras: number[];
 }
