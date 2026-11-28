@@ -17,7 +17,7 @@
     position: relative;
     background:
         linear-gradient(135deg, rgba(15, 61, 46, 0.55), rgba(15, 61, 46, 0.15)),
-        url("/FONDO_LOGIN.jpeg") center / cover no-repeat,
+        url("/FONDO_LOGIN.png") center / cover no-repeat,
         linear-gradient(135deg, var(--verde-900), var(--verde-500));
 }
 
