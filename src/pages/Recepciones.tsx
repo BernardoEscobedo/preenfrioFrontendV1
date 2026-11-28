@@ -41,6 +41,11 @@ import "../styles/recepciones.css";
 // Cada proceso se recibe desde su propia fila con el botón "Recibir": el
 // modal muestra solo ese proceso.
 //
+// FILTROS: preenfrío, finca y cliente. Las opciones salen de lo que está en
+// la lista (pendiente por recibir, o todo si "Ver confirmadas") y se
+// combinan: cada combo solo ofrece lo que cuadra con los otros filtros, con
+// cuántos procesos tiene. Los indicadores de arriba respetan los filtros.
+//
 // Lo recibido sin estar en la planeación (otra calidad o más cajas) se
 // captura desde el mismo modal (supervisor+) y aparece con el chip
 // "No planeada" al ver las confirmadas.
@@ -50,6 +55,7 @@ import "../styles/recepciones.css";
 // ============================================================================
 
 type Pestana = "recibir" | "alertas";
+type Filtro = "camara" | "finca" | "cliente" | "buscar";
 
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
@@ -58,6 +64,22 @@ const CHIP_ESTADO: Record<EstadoRecepcion, { clase: string; texto: string }> = {
     no_llego: { clase: "chip--rojo", texto: "No llegó" },
     parcial: { clase: "chip--azul", texto: "Parcial" },
     completa: { clase: "chip--verde", texto: "Completa" }
+};
+
+const claveFinca = (l: LineaEsperada) => `${l.codigo_productor}|${l.codigo_finca}`;
+const textoFinca = (l: LineaEsperada) => `${l.codigo_productor} ${l.codigo_finca} ${l.nombre_finca}`;
+const claveCliente = (l: LineaEsperada) => l.cliente || l.acronimo_cc;
+
+/** Opciones de un combo: [valor, texto, procesos], ordenadas por texto */
+const opciones = (lista: LineaEsperada[], clave: (l: LineaEsperada) => string, texto: (l: LineaEsperada) => string) => {
+    const m = new Map<string, { texto: string; n: number }>();
+    lista.forEach((l) => {
+        const k = clave(l);
+        const a = m.get(k) ?? { texto: texto(l), n: 0 };
+        a.n += 1;
+        m.set(k, a);
+    });
+    return [...m.entries()].map(([v, a]) => [v, a.texto, a.n] as const).sort((a, b) => a[1].localeCompare(b[1], "es"));
 };
 
 export default function Recepciones() {
@@ -69,11 +91,11 @@ export default function Recepciones() {
     const [lineas, setLineas] = useState<LineaEsperada[]>([]);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
-
     const [verConfirmadas, setVerConfirmadas] = useState(false);
     const [buscar, setBuscar] = useState("");
     const [camara, setCamara] = useState("");
-
+    const [finca, setFinca] = useState("");
+    const [cliente, setCliente] = useState("");
     const [recibiendo, setRecibiendo] = useState<LineaEsperada | null>(null);
     const [reabriendo, setReabriendo] = useState<LineaEsperada | null>(null);
     const [alertasPendientes, setAlertasPendientes] = useState(0);
@@ -108,40 +130,56 @@ export default function Recepciones() {
         cargarResumen();
     }, [cargarResumen]);
 
-    // ---- Derivados ----
-    const camaras = useMemo(() => {
-        const mapa = new Map<number, string>();
-        lineas.forEach((l) => mapa.set(l.id_camara, l.nombre_camara));
-        return [...mapa.entries()].sort((a, b) => a[1].localeCompare(b[1], "es"));
-    }, [lineas]);
-
-    const visibles = useMemo(() => {
-        const t = normalizar(buscar.trim());
-        return lineas.filter((l) => {
-            if (camara && String(l.id_camara) !== camara) return false;
-            if (
-                t &&
-                !normalizar(
-                    `${l.codigo_lote ?? ""} ${l.codigo_productor} ${l.nombre_productor} ${l.codigo_finca} ${l.nombre_finca} ${l.codigo_sku} ${l.calidad_sku} ${l.acronimo_cc} ${l.cliente}`
-                ).includes(t)
-            )
-                return false;
+    // ---- Filtros (cada combo se arma con los OTROS filtros aplicados) ----
+    const pasa = useCallback(
+        (l: LineaEsperada, excluir?: Filtro) => {
+            if (excluir !== "camara" && camara && String(l.id_camara) !== camara) return false;
+            if (excluir !== "finca" && finca && claveFinca(l) !== finca) return false;
+            if (excluir !== "cliente" && cliente && claveCliente(l) !== cliente) return false;
+            if (excluir !== "buscar") {
+                const t = normalizar(buscar.trim());
+                if (
+                    t &&
+                    !normalizar(
+                        `${l.codigo_lote ?? ""} ${l.codigo_productor} ${l.nombre_productor} ${l.codigo_finca} ${l.nombre_finca} ${l.codigo_sku} ${l.calidad_sku} ${l.acronimo_cc} ${l.cliente}`
+                    ).includes(t)
+                )
+                    return false;
+            }
             return true;
-        });
-    }, [lineas, buscar, camara]);
+        },
+        [camara, finca, cliente, buscar]
+    );
+
+    const todasCamaras = useMemo(() => new Set(lineas.map((l) => l.id_camara)).size, [lineas]);
+    const camaras = useMemo(
+        () => opciones(lineas.filter((l) => pasa(l, "camara")), (l) => String(l.id_camara), (l) => l.nombre_camara),
+        [lineas, pasa]
+    );
+    const fincas = useMemo(() => opciones(lineas.filter((l) => pasa(l, "finca")), claveFinca, textoFinca), [lineas, pasa]);
+    const clientes = useMemo(() => opciones(lineas.filter((l) => pasa(l, "cliente")), claveCliente, claveCliente), [lineas, pasa]);
+
+    const visibles = useMemo(() => lineas.filter((l) => pasa(l)), [lineas, pasa]);
 
     const totales = useMemo(() => {
-        const abiertas = lineas.filter((l) => l.estado_recepcion !== "completa");
+        const abiertas = visibles.filter((l) => l.estado_recepcion !== "completa");
         return {
             procesos: abiertas.length,
             tarimas: abiertas.reduce((s, l) => s + Math.max(num(l.tarimas_esperadas) - num(l.tarimas_recibidas), 0), 0),
             parciales: abiertas.filter((l) => l.estado_recepcion === "parcial").length,
             noLlego: abiertas.filter((l) => l.estado_recepcion === "no_llego").length
         };
-    }, [lineas]);
+    }, [visibles]);
 
-    const hayFiltros = Boolean(buscar || camara);
+    const hayFiltros = Boolean(buscar || camara || finca || cliente);
     const mostrarReabrir = esCoordinador && verConfirmadas;
+
+    const quitarFiltros = () => {
+        setBuscar("");
+        setCamara("");
+        setFinca("");
+        setCliente("");
+    };
 
     // ---- Acciones ----
     const alGuardar = (r: RespuestaLote) => {
@@ -161,6 +199,25 @@ export default function Recepciones() {
         cargar();
         cargarResumen();
     };
+
+    const combo = (
+        valor: string,
+        cambiar: (v: string) => void,
+        todos: string,
+        etiqueta: string,
+        lista: readonly (readonly [string, string, number])[]
+    ) => (
+        <select className="selector" value={valor} onChange={(e) => cambiar(e.target.value)} aria-label={etiqueta} style={{ maxWidth: 260 }}>
+            <option value="">{todos}</option>
+            {lista.map(([v, t, n]) => (
+                <option key={v} value={v}>
+                    {t} ({n})
+                </option>
+            ))}
+            {/* La elegida se conserva aunque los otros filtros la dejen sin procesos */}
+            {valor && !lista.some(([v]) => v === valor) && <option value={valor}>{valor.replace("|", " ")} (0)</option>}
+        </select>
+    );
 
     return (
         <div className="crud">
@@ -239,7 +296,7 @@ export default function Recepciones() {
                     </section>
 
                     <section className="panel">
-                        <div className="crud__barra">
+                        <div className="crud__barra" style={{ flexWrap: "wrap" }}>
                             <label className="buscador">
                                 <Search size={18} />
                                 <input
@@ -249,29 +306,11 @@ export default function Recepciones() {
                                     placeholder="Buscar lote, productor, finca, SKU o destino…"
                                 />
                             </label>
-
-                            {camaras.length > 1 && (
-                                <select
-                                    className="selector"
-                                    value={camara}
-                                    onChange={(e) => setCamara(e.target.value)}
-                                    aria-label="Filtrar por preenfrío"
-                                >
-                                    <option value="">Todos los preenfríos</option>
-                                    {camaras.map(([id, nombre]) => (
-                                        <option key={id} value={id}>
-                                            {nombre}
-                                        </option>
-                                    ))}
-                                </select>
-                            )}
-
+                            {todasCamaras > 1 && combo(camara, setCamara, "Todos los preenfríos", "Filtrar por preenfrío", camaras)}
+                            {combo(finca, setFinca, "Todas las fincas", "Filtrar por finca", fincas)}
+                            {combo(cliente, setCliente, "Todos los clientes", "Filtrar por cliente", clientes)}
                             <label className="interruptor">
-                                <input
-                                    type="checkbox"
-                                    checked={verConfirmadas}
-                                    onChange={(e) => setVerConfirmadas(e.target.checked)}
-                                />
+                                <input type="checkbox" checked={verConfirmadas} onChange={(e) => setVerConfirmadas(e.target.checked)} />
                                 Ver confirmadas
                             </label>
                         </div>
@@ -280,18 +319,20 @@ export default function Recepciones() {
                             <div className="filtros-activos">
                                 {camara && (
                                     <span className="chip chip--azul">
-                                        {camaras.find(([id]) => String(id) === camara)?.[1]}
+                                        {lineas.find((l) => String(l.id_camara) === camara)?.nombre_camara ?? "Preenfrío"}
                                     </span>
                                 )}
+                                {finca && (
+                                    <span className="chip chip--azul">
+                                        {(() => {
+                                            const l = lineas.find((x) => claveFinca(x) === finca);
+                                            return l ? textoFinca(l) : finca.replace("|", " ");
+                                        })()}
+                                    </span>
+                                )}
+                                {cliente && <span className="chip chip--azul">{cliente}</span>}
                                 {buscar && <span className="chip chip--azul">"{buscar}"</span>}
-                                <button
-                                    type="button"
-                                    className="enlace enlace--verde"
-                                    onClick={() => {
-                                        setBuscar("");
-                                        setCamara("");
-                                    }}
-                                >
+                                <button type="button" className="enlace enlace--verde" onClick={quitarFiltros}>
                                     <X size={14} /> Quitar filtros
                                 </button>
                             </div>
@@ -314,11 +355,7 @@ export default function Recepciones() {
                         ) : visibles.length === 0 && !error ? (
                             <div className="crud__vacio">
                                 <PackageCheck size={40} />
-                                <p>
-                                    {hayFiltros
-                                        ? "Ningún proceso coincide con los filtros."
-                                        : "No hay fruta pendiente de recibir en tus preenfríos."}
-                                </p>
+                                <p>{hayFiltros ? "Ningún proceso coincide con los filtros." : "No hay fruta pendiente de recibir en tus preenfríos."}</p>
                             </div>
                         ) : (
                             <div className="tabla-contenedor">
@@ -365,7 +402,7 @@ export default function Recepciones() {
                                                             <span className="lote-chip mono">{l.codigo_lote ?? "—"}</span>
                                                             <small>
                                                                 Empaque {fechaCorta(l.fecha_empaque)} · S{l.semana}
-                                                                {camaras.length > 1 ? ` · ${l.nombre_camara}` : ""}
+                                                                {todasCamaras > 1 ? ` · ${l.nombre_camara}` : ""}
                                                             </small>
                                                         </div>
                                                     </td>
@@ -378,9 +415,7 @@ export default function Recepciones() {
                                                     <td data-etiqueta="Destino">
                                                         <div className="celda-doble">
                                                             <span>{l.acronimo_cc}</span>
-                                                            <small>
-                                                                {l.fecha_entrega ? `Entrega ${fechaCorta(l.fecha_entrega)}` : l.cliente}
-                                                            </small>
+                                                            <small>{l.fecha_entrega ? `Entrega ${fechaCorta(l.fecha_entrega)}` : l.cliente}</small>
                                                         </div>
                                                     </td>
                                                     <td data-etiqueta="Plan">
@@ -408,9 +443,7 @@ export default function Recepciones() {
                                                             {!completa && num(l.veces_no_llego) > 0 && l.ultimo_no_llego && (
                                                                 <small>No llegó el {fechaCorta(l.ultimo_no_llego)}</small>
                                                             )}
-                                                            {completa && l.fecha_hora_cierre && (
-                                                                <small>{fechaHora(l.fecha_hora_cierre)}</small>
-                                                            )}
+                                                            {completa && l.fecha_hora_cierre && <small>{fechaHora(l.fecha_hora_cierre)}</small>}
                                                         </div>
                                                     </td>
                                                     <td className="acciones">
@@ -455,17 +488,15 @@ export default function Recepciones() {
                 </>
             )}
 
-            {recibiendo && (
-                <ModalRecibirProceso linea={recibiendo} onGuardado={alGuardar} onCerrar={() => setRecibiendo(null)} />
-            )}
+            {recibiendo && <ModalRecibirProceso linea={recibiendo} onGuardado={alGuardar} onCerrar={() => setRecibiendo(null)} />}
 
             {reabriendo && (
                 <ModalMotivo
                     titulo={`Reabrir ${reabriendo.codigo_lote ?? ""} · ${reabriendo.codigo_sku}`}
                     descripcion={
                         <p>
-                            El proceso volverá a aceptar recepciones y tendrá que confirmarse de nuevo. Si su alerta seguía
-                            pendiente, quedará atendida con este motivo.
+                            El proceso volverá a aceptar recepciones y tendrá que confirmarse de nuevo. Si su alerta seguía pendiente, quedará atendida
+                            con este motivo.
                         </p>
                     }
                     obligatorio
