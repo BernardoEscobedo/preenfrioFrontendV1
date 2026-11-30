@@ -149,6 +149,6 @@
     .login__panel {
         background:
             linear-gradient(160deg, rgba(15, 61, 46, 0.85), rgba(27, 94, 69, 0.85)),
-            url("/FONDO_LOGIN.jpeg") center / cover no-repeat;
+            url("/FONDO_LOGIN.png") center / cover no-repeat;
     }
 }
