@@ -6,6 +6,8 @@
 //   · A GRANEL / SIN BLOQUE: recibida en cámara sin armar en bloques (por cajas)
 //   · DIRECTO de finca: producción sin preenfrío, nunca recibida (por cajas)
 // La fecha de cita sale de la fecha_entrega de Producción de lo que sube.
+// Evidencias: 4 fotos de inocuidad por caja + fotos de la carga (máx. 12) y
+// 1 video opcional; se suben antes y se guardan junto con el despacho.
 // ============================================================================
 
 type Num = number | string;
@@ -141,6 +143,32 @@ export interface LineaGranel {
     cantidad_tarimas: number;
 }
 
+// ---- Evidencias ----
+/** 1 inocuidad (fotos de la caja) · 2 carga (fotos y video) */
+export type CategoriaEvidencia = 1 | 2;
+
+export interface SolicitudEvidencia {
+    id_lote: string;
+    categoria: CategoriaEvidencia;
+    num_caja: 1 | 2 | null;
+    tipo_archivo: 1 | 2;
+    mime_type: string;
+    tamano_bytes: number;
+    nombre_original: string | null;
+}
+
+export interface SesionEvidencia {
+    upload_url: string;
+    expira: string;
+    nombre_archivo: string;
+    token_carga: string;
+}
+
+export interface EvidenciaSubida {
+    token_carga: string;
+    item_id: string;
+}
+
 export interface DespachoCompletoPayload {
     id_cc: number;
     fecha_despacho: string;
@@ -164,6 +192,7 @@ export interface DespachoCompletoPayload {
         cajas: Pieza<NuevaCaja>[];
     };
     inspeccion: { inocuidad: 1; observaciones: string | null }[];
+    evidencias: EvidenciaSubida[];
 }
 
 export interface RespuestaDespachoCompleto {

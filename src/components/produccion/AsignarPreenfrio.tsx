@@ -5,6 +5,7 @@ import { mensajeError } from "../../api/axios";
 import * as produccionService from "../../services/produccion.service";
 import * as fleteService from "../../services/fletePlaneado.service";
 import PlanearFleteColima from "./PlanearFleteColima";
+import { useAuth } from "../../context/AuthContext";
 import { fechaCorta, normalizar } from "../../utils/formato";
 import type { TipoAviso } from "../../hooks/useAvisos";
 import type { CamaraPreenfrio, Produccion, ProduccionSinCamara } from "../../types/produccion";
@@ -35,10 +36,14 @@ import type { CatalogosFlete } from "../../types/fletePlaneado";
 // La capacidad se muestra para decidir, no bloquea: lo que no quepa en el
 // ciclo esperará en la cola de esa cámara al recibirse.
 //
-//   Flete Colima    (solo admin y coordinadores de preenfríos / transporte
-//                   Colima) junta líneas del mismo CEDIS y les planea el
-//                   flete en borrador: la OC es el id_flete. La pestaña
-//                   solo aparece si el backend deja leer sus catálogos.
+//   Flete Colima    junta líneas del mismo CEDIS y les planea el flete en
+//                   borrador: la OC es el id_flete. La pestaña solo aparece
+//                   si el usuario tiene "Planear flete (Colima)" Y la zona
+//                   COLIMA (el admin siempre). Sin eso ni se piden sus
+//                   catálogos.
+//
+// Asignar y cambiar cámara exigen "Asignar cámara": sin ella las líneas se
+// ven, pero no aparecen el selector de destino ni el botón.
 // ============================================================================
 
 type Vista = "sin" | "asignados" | "fletes";
@@ -47,6 +52,7 @@ type Vista = "sin" | "asignados" | "fletes";
 type Linea = ProduccionSinCamara & Partial<Pick<Produccion, "id_camara" | "nombre_camara" | "estado" | "cajas_recibidas" | "tarimas_recibidas">>;
 
 const SIN_PREENFRIO = "sin";
+const ZONA_COLIMA = 2;
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
 interface Props {
@@ -56,6 +62,10 @@ interface Props {
 }
 
 export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props) {
+    const { puedeHacer, esAdmin, acceso } = useAuth();
+    const puedeAsignar = puedeHacer("produccion.asignar_camara");
+    const puedeFlete = puedeHacer("produccion.planear_flete") && (esAdmin || acceso.zonas.includes(ZONA_COLIMA));
+
     const [vista, setVista] = useState<Vista>("sin");
     const [sinCamara, setSinCamara] = useState<ProduccionSinCamara[]>([]);
     const [asignados, setAsignados] = useState<Produccion[]>([]);
@@ -73,15 +83,24 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
     const [catalogosFlete, setCatalogosFlete] = useState<CatalogosFlete | null>(null);
 
     useEffect(() => {
+        if (!puedeFlete) {
+            setCatalogosFlete(null);
+            setVista((v) => (v === "fletes" ? "sin" : v));
+            return;
+        }
         let vivo = true;
         fleteService
             .getCatalogos()
             .then((c) => vivo && setCatalogosFlete(c))
-            .catch(() => vivo && setCatalogosFlete(null));
+            .catch(() => {
+                if (!vivo) return;
+                setCatalogosFlete(null);
+                setVista((v) => (v === "fletes" ? "sin" : v));
+            });
         return () => {
             vivo = false;
         };
-    }, []);
+    }, [puedeFlete]);
 
     const cargar = useCallback(async () => {
         setCargando(true);
@@ -243,7 +262,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                     >
                         <ArrowRightLeft size={16} /> Cambiar cámara <span>{asignados.length}</span>
                     </button>
-                    {catalogosFlete && (
+                    {puedeFlete && catalogosFlete && (
                         <button
                             type="button"
                             role="tab"
@@ -256,7 +275,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                     )}
                 </div>
 
-                {vista === "fletes" && catalogosFlete ? (
+                {vista === "fletes" && puedeFlete && catalogosFlete ? (
                     <PlanearFleteColima semana={semana} catalogos={catalogosFlete} mostrar={mostrar} />
                 ) : (
                     <>
@@ -282,6 +301,8 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                                 ))}
                             </select>
                         )}
+                        {puedeAsignar && (
+                        <>
                         <select className="selector" value={destino} onChange={(e) => setDestino(e.target.value)} aria-label="Cámara destino">
                             <option value="">{vista === "sin" ? "Asignar a…" : "Cambiar a…"}</option>
                             {preenfrios.length > 0 && (
@@ -309,6 +330,8 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                         <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={() => setConfirmando(true)}>
                             {textoBoton}
                         </button>
+                        </>
+                        )}
                         <button
                             type="button"
                             className="boton-icono boton-icono--borde"
@@ -320,6 +343,10 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                             <RefreshCw size={18} className={cargando ? "girando" : ""} />
                         </button>
                     </div>
+
+                    {!puedeAsignar && (
+                        <p className="importacion__nota">Solo consulta: para asignar o cambiar cámara pide el permiso "Asignar cámara" al administrador.</p>
+                    )}
 
                     {(fecha || seleccion.size > 0) && (
                         <div className="filtros-activos">
@@ -457,7 +484,7 @@ export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props)
                 )}
             </section>
 
-            {confirmando && (camara || aSinPreenfrio) && (
+            {confirmando && puedeAsignar && (camara || aSinPreenfrio) && (
                 <ModalConfirmar
                     titulo={
                         vista === "sin"

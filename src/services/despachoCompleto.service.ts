@@ -3,7 +3,9 @@ import type {
     ClienteDisponible,
     DespachoCompletoPayload,
     FrutaDisponible,
-    RespuestaDespachoCompleto
+    RespuestaDespachoCompleto,
+    SesionEvidencia,
+    SolicitudEvidencia
 } from "../types/despachoNuevo";
 
 // ============================================================================
@@ -12,7 +14,8 @@ import type {
 //   GET  /despachos/clientes-disponibles     destinos con fruta RECIBIDA en cámara
 //   GET  /despachos/clientes-directo         destinos con fruta directa (sin recibir)
 //   GET  /despachos/tarimas?id_cc&todos      tarimas de bloque + granel + directo
-//   POST /despachos/completo                 registra y CIERRA (operativo+)
+//   POST /despacho-evidencias/sesion         una sesión de carga por foto/video
+//   POST /despachos/completo                 registra y CIERRA (con evidencias)
 // ============================================================================
 
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
@@ -56,6 +59,12 @@ export const getFruta = async (id_cc: number, todos: boolean): Promise<FrutaDisp
         granel: data?.granel ?? [],
         directo: data?.directo ?? []
     };
+};
+
+/** Sesión de carga de UNA evidencia del asistente (inocuidad o carga). */
+export const sesionEvidencia = async (solicitud: SolicitudEvidencia) => {
+    const { data } = await api.post<SesionEvidencia>("/despacho-evidencias/sesion", solicitud);
+    return data;
 };
 
 export const confirmarDespacho = async (payload: DespachoCompletoPayload) => {

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     AlertTriangle,
     ArrowLeft,
     ArrowRight,
     Boxes,
+    Camera,
     Check,
     CheckCircle2,
     Container,
@@ -13,7 +14,9 @@ import {
     Store,
     Tractor,
     Truck,
-    UserRound
+    UserRound,
+    Video,
+    X
 } from "lucide-react";
 import Modal from "../ui/Modal";
 import SelectorPieza from "./SelectorPieza";
@@ -25,6 +28,7 @@ import * as tractosService from "../../services/tractocamiones.service";
 import { normalizarPlaca } from "../../services/tractocamiones.service";
 import * as cajasService from "../../services/cajasRefrigeradas.service";
 import { fechaCorta, hoyISO, normalizar } from "../../utils/formato";
+import { comprimirFoto, subirASharePoint } from "../../utils/subirFoto";
 import type { LineaFletera } from "../../types/lineaFletera";
 import type { Operador } from "../../types/operador";
 import type { Tractocamion } from "../../types/tractocamion";
@@ -34,6 +38,7 @@ import type {
     ClienteDisponible,
     DespachoCompletoPayload,
     DirectoDisponible,
+    EvidenciaSubida,
     GranelDisponible,
     NuevaCaja,
     Pieza,
@@ -58,11 +63,19 @@ import "../../styles/despachoTarimas.css";
 //   3 Línea       línea fletera registrada
 //   4 Operador    de esa línea (o independiente) · alta ahí mismo
 //   5 Unidad      tracto + sencillo (1 caja) o full (2 cajas) · altas
-//   6 Confirmar   inspección de cada caja y datos de salida.
+//   6 Inspección  inspección de cada caja con sus 4 FOTOS obligatorias
+//                 (solo si se aprueba; una caja rechazada no se carga y no
+//                 lleva evidencia) y datos de salida.
 //                 La FECHA DE CITA se toma sola de Producción (fecha de
 //                 entrega de la fruta que sube; si son varias, la más
 //                 próxima). La CITA y la ORDEN DE VENTA las agrega
 //                 Transporte después: aquí no se capturan.
+//   7 Evidencias  fotos de la carga (mínimo 1, máximo 12) y 1 video
+//                 opcional. Aquí se confirma.
+//
+// EVIDENCIAS: las fotos se quedan en el navegador hasta Confirmar. Ahí se
+// suben (SharePoint o R2) y el despacho se guarda junto con ellas; si algo
+// falla, el backend borra los archivos y no se guarda nada.
 //
 // A GRANEL Y DIRECTO
 //   Se propone todo lo disponible y se puede despachar una parte; el resto
@@ -78,7 +91,108 @@ const horaActual = () => {
     return `${String(h.getHours()).padStart(2, "0")}:${String(h.getMinutes()).padStart(2, "0")}`;
 };
 
-const PASOS = ["Destino", "Fruta", "Línea", "Operador", "Unidad", "Confirmar"] as const;
+const PASOS = ["Destino", "Fruta", "Línea", "Operador", "Unidad", "Inspección", "Evidencias"] as const;
+
+const REGLAS = { FOTOS_POR_CAJA: 4, MIN_FOTOS_CARGA: 1, MAX_FOTOS_CARGA: 12, VIDEO_MB: 200 } as const;
+
+// ----------------------------------------------------------------------------
+// Fotos con vista previa (inocuidad por caja y carga)
+// ----------------------------------------------------------------------------
+function SelectorFotos({
+    fotos,
+    max,
+    etiqueta,
+    deshabilitado,
+    onCambio
+}: {
+    fotos: File[];
+    max: number;
+    etiqueta: string;
+    deshabilitado?: boolean;
+    onCambio: (fotos: File[]) => void;
+}) {
+    const entrada = useRef<HTMLInputElement | null>(null);
+    const [procesando, setProcesando] = useState(false);
+    const vistas = useMemo(() => fotos.map((f) => URL.createObjectURL(f)), [fotos]);
+    useEffect(() => () => vistas.forEach((u) => URL.revokeObjectURL(u)), [vistas]);
+
+    const agregar = async (lista: FileList | null) => {
+        if (!lista?.length) return;
+        setProcesando(true);
+        try {
+            const nuevas: File[] = [];
+            for (const f of Array.from(lista)) {
+                if (!f.type.startsWith("image/")) continue;
+                if (fotos.length + nuevas.length >= max) break;
+                nuevas.push(await comprimirFoto(f));
+            }
+            onCambio([...fotos, ...nuevas]);
+        } finally {
+            setProcesando(false);
+        }
+    };
+
+    return (
+        <div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                {vistas.map((u, i) => (
+                    <div key={u} style={{ position: "relative", width: 72, height: 72 }}>
+                        <img src={u} alt={`${etiqueta} ${i + 1}`} style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8 }} />
+                        {!deshabilitado && (
+                            <button
+                                type="button"
+                                onClick={() => onCambio(fotos.filter((_, k) => k !== i))}
+                                aria-label={`Quitar foto ${i + 1}`}
+                                title="Quitar"
+                                style={{
+                                    position: "absolute",
+                                    top: -6,
+                                    right: -6,
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: 999,
+                                    border: "none",
+                                    background: "#b91c1c",
+                                    color: "#fff",
+                                    display: "grid",
+                                    placeItems: "center",
+                                    cursor: "pointer"
+                                }}
+                            >
+                                <X size={14} />
+                            </button>
+                        )}
+                    </div>
+                ))}
+                {fotos.length < max && (
+                    <button
+                        type="button"
+                        className="boton boton--claro boton--auto"
+                        onClick={() => entrada.current?.click()}
+                        disabled={deshabilitado || procesando}
+                    >
+                        <Camera size={16} /> {procesando ? "Procesando…" : fotos.length ? "Agregar foto" : "Tomar fotos"}
+                    </button>
+                )}
+            </div>
+            <small className="campo__ayuda">
+                {etiqueta}: {fotos.length} de {max}
+            </small>
+            <input
+                ref={entrada}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                multiple
+                hidden
+                onChange={(e) => {
+                    agregar(e.target.files);
+                    e.target.value = "";
+                }}
+            />
+        </div>
+    );
+}
 type OrigenFruta = "camara" | "granel" | "directo";
 
 // Amarillo para lo que aún no se recibe (directo de finca)
@@ -192,6 +306,14 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
     const [hora, setHora] = useState(horaActual());
     const [temperatura, setTemperatura] = useState("");
     const [observaciones, setObservaciones] = useState("");
+
+    // ---- Evidencias ----
+    const [idLote] = useState(() => crypto.randomUUID());
+    const [fotosCaja, setFotosCaja] = useState<File[][]>([[], []]);
+    const [fotosCarga, setFotosCarga] = useState<File[]>([]);
+    const [video, setVideo] = useState<File | null>(null);
+    const [progreso, setProgreso] = useState("");
+    const entradaVideo = useRef<HTMLInputElement | null>(null);
 
     // ---- Carga inicial ----
     useEffect(() => {
@@ -494,9 +616,17 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
             if (new Set(usadas).size !== usadas.length) return "Las dos cajas deben ser distintas.";
             return null;
         }
+        if (p === 6) {
+            if (fotosCarga.length < REGLAS.MIN_FOTOS_CARGA) return `Toma al menos ${REGLAS.MIN_FOTOS_CARGA} foto de la carga.`;
+            if (fotosCarga.length > REGLAS.MAX_FOTOS_CARGA) return `Máximo ${REGLAS.MAX_FOTOS_CARGA} fotos de la carga.`;
+            if (video && video.size > REGLAS.VIDEO_MB * 1024 * 1024) return `El video excede ${REGLAS.VIDEO_MB} MB.`;
+            return null;
+        }
         for (let i = 0; i < tipoUnidad; i++) {
             if (inspeccion[i].resultado === null) return `Registra la inspección de la caja ${i + 1}.`;
             if (inspeccion[i].resultado === 0) return `La caja ${i + 1} no pasó la inspección: no se carga. Cambia la unidad.`;
+            if (fotosCaja[i].length !== REGLAS.FOTOS_POR_CAJA)
+                return `La caja ${i + 1} lleva ${fotosCaja[i].length} foto(s) de inocuidad y deben ser ${REGLAS.FOTOS_POR_CAJA}.`;
         }
         if (!fecha) return "Indica la fecha de despacho.";
         if (fecha > hoyISO()) return "La fecha de despacho no puede ser futura.";
@@ -542,6 +672,39 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
         }
         setError("");
         setEnviando(true);
+
+        // ---- Subir evidencias (se guardan junto con el despacho) ----
+        const archivos: { file: File; categoria: 1 | 2; num_caja: 1 | 2 | null; tipo: 1 | 2 }[] = [
+            ...Array.from({ length: tipoUnidad }, (_, i) =>
+                fotosCaja[i].map((file) => ({ file, categoria: 1 as const, num_caja: (i + 1) as 1 | 2, tipo: 1 as const }))
+            ).flat(),
+            ...fotosCarga.map((file) => ({ file, categoria: 2 as const, num_caja: null, tipo: 1 as const })),
+            ...(video ? [{ file: video, categoria: 2 as const, num_caja: null, tipo: 2 as const }] : [])
+        ];
+        const evidencias: EvidenciaSubida[] = [];
+        try {
+            for (const [i, a] of archivos.entries()) {
+                setProgreso(`Subiendo ${i + 1} de ${archivos.length}…`);
+                const sesion = await despachoService.sesionEvidencia({
+                    id_lote: idLote,
+                    categoria: a.categoria,
+                    num_caja: a.num_caja,
+                    tipo_archivo: a.tipo,
+                    mime_type: a.file.type,
+                    tamano_bytes: a.file.size,
+                    nombre_original: a.file.name || null
+                });
+                const itemId = await subirASharePoint(sesion.upload_url, a.file);
+                evidencias.push({ token_carga: sesion.token_carga, item_id: itemId });
+            }
+        } catch (e) {
+            setError(`No se pudieron subir las evidencias: ${e instanceof Error && !("response" in e) ? e.message : mensajeError(e)}`);
+            setEnviando(false);
+            setProgreso("");
+            return;
+        }
+        setProgreso("Guardando despacho…");
+
         const payload: DespachoCompletoPayload = {
             id_cc: idCc as number,
             fecha_despacho: fecha,
@@ -584,13 +747,15 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
             inspeccion: inspeccion.slice(0, tipoUnidad).map((i) => ({
                 inocuidad: 1 as const,
                 observaciones: i.observaciones.trim() || null
-            }))
+            })),
+            evidencias
         };
         try {
             onGuardado(await despachoService.confirmarDespacho(payload));
         } catch (e) {
             setError(mensajeError(e));
             setEnviando(false);
+            setProgreso("");
         }
     };
 
@@ -770,7 +935,9 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                     {ultimo ? (
                         <button type="button" className="boton boton--primario" onClick={confirmar} disabled={enviando}>
                             {enviando ? (
-                                <span className="spinner spinner--chico" />
+                                <>
+                                    <span className="spinner spinner--chico" /> {progreso}
+                                </>
                             ) : (
                                 <>
                                     <Check size={16} /> Confirmar despacho
@@ -1257,7 +1424,10 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                             <button type="button" className={ins.resultado === 1 ? "activo" : ""} onClick={() => ponerInspeccion(i, { resultado: 1 })}>
                                                 <ShieldCheck size={16} /> Aprobada
                                             </button>
-                                            <button type="button" className={ins.resultado === 0 ? "activo" : ""} onClick={() => ponerInspeccion(i, { resultado: 0 })}>
+                                            <button type="button" className={ins.resultado === 0 ? "activo" : ""} onClick={() => {
+                                                ponerInspeccion(i, { resultado: 0 });
+                                                setFotosCaja((fc) => fc.map((x, k) => (k === i ? [] : x)));
+                                            }}>
                                                 <ShieldAlert size={16} /> Rechazada
                                             </button>
                                         </div>
@@ -1270,6 +1440,15 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                         />
                                         {ins.resultado === 0 && (
                                             <small className="campo__mensaje">Una caja rechazada no se carga. Regresa al paso Unidad y cambia la caja.</small>
+                                        )}
+                                        {ins.resultado === 1 && (
+                                            <SelectorFotos
+                                                fotos={fotosCaja[i]}
+                                                max={REGLAS.FOTOS_POR_CAJA}
+                                                etiqueta={`Fotos de inocuidad (obligatorias, ${REGLAS.FOTOS_POR_CAJA})`}
+                                                deshabilitado={enviando}
+                                                onCambio={(f) => setFotosCaja((fc) => fc.map((x, k) => (k === i ? f : x)))}
+                                            />
                                         )}
                                     </div>
                                 );
@@ -1305,6 +1484,85 @@ export default function AsistenteDespacho({ onGuardado, onCerrar }: Props) {
                                 </label>
                             </div>
                             <p className="pieza__vacio">La cita y la orden de venta las agrega Transporte después.</p>
+                        </div>
+                    )}
+
+                    {/* ======== 7 EVIDENCIAS ======== */}
+                    {paso === 6 && (
+                        <div className="asistente__cuerpo">
+                            <h3 className="asistente__subtitulo">Evidencias de la carga</h3>
+                            <p className="pieza__vacio">
+                                Tarimas acomodadas, puertas, sello y termógrafo. Mínimo {REGLAS.MIN_FOTOS_CARGA}, máximo {REGLAS.MAX_FOTOS_CARGA} fotos y 1 video
+                                opcional.
+                            </p>
+                            <SelectorFotos
+                                fotos={fotosCarga}
+                                max={REGLAS.MAX_FOTOS_CARGA}
+                                etiqueta="Fotos de la carga"
+                                deshabilitado={enviando}
+                                onCambio={setFotosCarga}
+                            />
+
+                            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 }}>
+                                <button
+                                    type="button"
+                                    className="boton boton--claro boton--auto"
+                                    onClick={() => entradaVideo.current?.click()}
+                                    disabled={enviando}
+                                >
+                                    <Video size={16} /> {video ? "Cambiar video" : "Agregar video (opcional)"}
+                                </button>
+                                {video && (
+                                    <>
+                                        <small>
+                                            {video.name} · {(video.size / 1048576).toFixed(1)} MB
+                                        </small>
+                                        <button type="button" className="enlace" onClick={() => setVideo(null)} disabled={enviando}>
+                                            Quitar
+                                        </button>
+                                    </>
+                                )}
+                                <input
+                                    ref={entradaVideo}
+                                    type="file"
+                                    accept="video/*"
+                                    capture="environment"
+                                    hidden
+                                    onChange={(e) => {
+                                        const f = e.target.files?.[0];
+                                        e.target.value = "";
+                                        if (!f) return;
+                                        if (!f.type.startsWith("video/")) return setError("El archivo debe ser un video.");
+                                        if (f.size > REGLAS.VIDEO_MB * 1024 * 1024) return setError(`El video excede ${REGLAS.VIDEO_MB} MB.`);
+                                        setError("");
+                                        setVideo(f);
+                                    }}
+                                />
+                            </div>
+
+                            <div className="asistente__resumen" style={{ marginTop: 16 }}>
+                                <div>
+                                    <small>Inocuidad</small>
+                                    <strong>
+                                        {fotosCaja
+                                            .slice(0, tipoUnidad)
+                                            .map((f, i) => `Caja ${i + 1}: ${f.length}/${REGLAS.FOTOS_POR_CAJA}`)
+                                            .join(" · ")}
+                                    </strong>
+                                </div>
+                                <div>
+                                    <small>Carga</small>
+                                    <strong>
+                                        {fotosCarga.length} foto(s){video ? " + 1 video" : ""}
+                                    </strong>
+                                </div>
+                                <div>
+                                    <small>Despacho</small>
+                                    <strong>
+                                        {destino?.acronimo_cc} · {totalTar} tar · {totalCaj} cj
+                                    </strong>
+                                </div>
+                            </div>
 
                             <p className="asistente__aviso">
                                 <CheckCircle2 size={16} className="icono-en-linea" />{" "}
