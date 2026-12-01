@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Camera, Image, Thermometer, Trash2 } from "lucide-react";
 import Modal from "../ui/Modal";
 import ModalConfirmar from "../ui/ModalConfirmar";
+import CamaraFoto from "../ui/CamaraFoto";
 import { mensajeError } from "../../api/axios";
 import * as tarimasService from "../../services/tarimas.service";
 import { comprimirFoto, subirASharePoint } from "../../utils/subirFoto";
@@ -11,9 +12,10 @@ import type { PulpeoHistorial, Tarima } from "../../types/tarima";
 // ============================================================================
 // TARIMA · registrar pulpeo (foto obligatoria) e historial
 // ============================================================================
-// Registrar: temperatura + foto del termómetro. La foto se comprime, se
-// sube directo a SharePoint y el pulpeo se guarda junto con ella. Si la
-// carga falla, el pulpeo NO se guarda.
+// Registrar: temperatura + foto del termómetro. La foto se toma con la
+// CÁMARA EN VIVO del dispositivo (pide permiso la primera vez) o se elige de
+// la galería. Se comprime, se sube (SharePoint o R2) y el pulpeo se guarda
+// junto con ella. Si la carga falla, el pulpeo NO se guarda.
 // ============================================================================
 
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
@@ -36,13 +38,13 @@ interface Props {
 
 export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCambio, onCerrar }: Props) {
     const entradaFoto = useRef<HTMLInputElement | null>(null);
-
     const [historial, setHistorial] = useState<PulpeoHistorial[]>([]);
     const [cargando, setCargando] = useState(true);
     const [temperatura, setTemperatura] = useState("");
     const [observaciones, setObservaciones] = useState("");
     const [foto, setFoto] = useState<File | null>(null);
     const [vista, setVista] = useState<string | null>(null);
+    const [camara, setCamara] = useState(false);
     const [paso, setPaso] = useState("");
     const [error, setError] = useState("");
     const [enviando, setEnviando] = useState(false);
@@ -64,9 +66,12 @@ export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCamb
         cargar();
     }, [cargar]);
 
-    useEffect(() => () => {
-        if (vista) URL.revokeObjectURL(vista);
-    }, [vista]);
+    useEffect(
+        () => () => {
+            if (vista) URL.revokeObjectURL(vista);
+        },
+        [vista]
+    );
 
     const elegirFoto = async (f: File | undefined) => {
         if (!f) return;
@@ -92,7 +97,6 @@ export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCamb
         const t = Number(temperatura);
         if (temperatura.trim() === "" || isNaN(t) || t < -2 || t > 40) return setError("Captura la temperatura de la pulpa (-2 a 40 °C).");
         if (!foto) return setError("Toma la foto del termómetro: es obligatoria.");
-
         setError("");
         setEnviando(true);
         try {
@@ -139,7 +143,15 @@ export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCamb
                         Cerrar
                     </button>
                     <button type="button" className="boton boton--primario" onClick={registrar} disabled={enviando}>
-                        {enviando ? <><span className="spinner spinner--chico" /> {paso}</> : <><Thermometer size={16} /> Registrar pulpeo</>}
+                        {enviando ? (
+                            <>
+                                <span className="spinner spinner--chico" /> {paso}
+                            </>
+                        ) : (
+                            <>
+                                <Thermometer size={16} /> Registrar pulpeo
+                            </>
+                        )}
                     </button>
                 </>
             }
@@ -210,8 +222,11 @@ export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCamb
                 <div className="campo campo--completo">
                     <span>Foto del termómetro (obligatoria)</span>
                     <div className="tarima__foto">
-                        <button type="button" className="boton boton--claro boton--auto" onClick={() => entradaFoto.current?.click()} disabled={enviando}>
-                            <Camera size={16} /> {foto ? "Cambiar foto" : "Tomar foto"}
+                        <button type="button" className="boton boton--claro boton--auto" onClick={() => setCamara(true)} disabled={enviando}>
+                            <Camera size={16} /> {foto ? "Tomar otra" : "Tomar foto"}
+                        </button>
+                        <button type="button" className="enlace" onClick={() => entradaFoto.current?.click()} disabled={enviando}>
+                            Galería
                         </button>
                         {vista && <img src={vista} alt="Vista previa del pulpeo" />}
                     </div>
@@ -219,7 +234,6 @@ export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCamb
                         ref={entradaFoto}
                         type="file"
                         accept="image/*"
-                        capture="environment"
                         hidden
                         onChange={(e) => {
                             elegirFoto(e.target.files?.[0]);
@@ -254,6 +268,16 @@ export default function ModalTarima({ tarima, codigoBloque, puedeRetirar, onCamb
                         </li>
                     ))}
                 </ul>
+            )}
+
+            {camara && (
+                <CamaraFoto
+                    titulo="Foto del termómetro"
+                    llevadas={0}
+                    max={1}
+                    onFoto={(f) => elegirFoto(f)}
+                    onCerrar={() => setCamara(false)}
+                />
             )}
 
             {retirando && (

@@ -13,6 +13,10 @@ import type { DatosPacking, LotePacking } from "../services/packing.service";
 //   · Resumen por lote
 //   · Observaciones y firmas
 //
+// LEGIBILIDAD AL IMPRIMIR: las etiquetas de los datos, las leyendas de las
+// firmas, el pie y el subtítulo van en NEGRITA y gris oscuro; al imprimir
+// salen en negro (impresoras en blanco y negro o con poco tóner).
+//
 // Se arma como HTML en una ventana nueva y se abre el diálogo de impresión.
 // El logo se convierte a data URL antes de escribirse, así aparece aunque
 // la ventana sea about:blank; la impresión espera a que cargue.
@@ -23,6 +27,8 @@ const ROJO_OSCURO = "#8E0B20";
 const ROJO_CLARO = "#FDECEE";
 const AMARILLO = "#FFC20E";
 const AMARILLO_CLARO = "#FFF8E1";
+// Textos secundarios: oscuros para que se lean impresos
+const TEXTO_SECUNDARIO = "#3a2f31";
 
 const esc = (v: unknown) =>
     String(v ?? "")
@@ -144,10 +150,6 @@ export const htmlPackingList = ({ despacho: d, tarimas, lotes }: DatosPacking, l
     html { background: #ececec; }
     body { margin: 0; font: 9.5px/1.35 "Segoe UI", Arial, Helvetica, sans-serif; color: #1d1d1d; }
     .hoja { width: 8.5in; min-height: 11in; margin: 16px auto; padding: 10mm; background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.18); }
-    @media print {
-        html { background: #fff; }
-        .hoja { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
-    }
 
     /* ---- Franjas ---- */
     .franja { height: 7px; display: flex; border-radius: 4px; overflow: hidden; }
@@ -160,17 +162,17 @@ export const htmlPackingList = ({ despacho: d, tarimas, lotes }: DatosPacking, l
     .empresa { flex: 1; }
     .empresa .nombre { font-size: 24px; font-weight: 900; color: ${ROJO}; letter-spacing: .02em; line-height: 1; }
     .empresa .nombre b { color: ${ROJO_OSCURO}; }
-    .empresa .area { font-size: 10px; color: #555; margin-top: 3px; }
+    .empresa .area { font-size: 10px; font-weight: 700; color: ${TEXTO_SECUNDARIO}; margin-top: 3px; }
     .empresa h1 { margin: 6px 0 0; display: inline-block; background: ${AMARILLO}; color: ${ROJO_OSCURO}; font-size: 14px; letter-spacing: .14em; text-transform: uppercase; padding: 3px 14px; border-radius: 999px; }
     .folio { text-align: center; background: ${ROJO}; color: #fff; border-radius: 12px; padding: 8px 16px; min-width: 120px; box-shadow: 0 4px 0 ${AMARILLO}; }
-    .folio small { display: block; font-size: 8.5px; letter-spacing: .18em; text-transform: uppercase; opacity: .9; }
+    .folio small { display: block; font-size: 8.5px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
     .folio strong { display: block; font-size: 26px; line-height: 1.05; }
     .folio .estado { display: inline-block; margin-top: 3px; background: ${AMARILLO}; color: ${ROJO_OSCURO}; font-weight: 700; font-size: 8.5px; padding: 1px 8px; border-radius: 999px; text-transform: uppercase; }
 
     /* ---- Indicadores ---- */
     .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
     .kpi { border-radius: 10px; padding: 7px 12px; color: #fff; background: ${ROJO}; }
-    .kpi small { display: block; font-size: 8px; text-transform: uppercase; letter-spacing: .1em; opacity: .9; }
+    .kpi small { display: block; font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; }
     .kpi strong { font-size: 19px; line-height: 1.1; }
     .kpi.oscuro { background: ${ROJO_OSCURO}; }
     .kpi.amarillo { background: ${AMARILLO}; color: ${ROJO_OSCURO}; }
@@ -178,13 +180,13 @@ export const htmlPackingList = ({ despacho: d, tarimas, lotes }: DatosPacking, l
 
     /* ---- Tarjetas ---- */
     .tarjetas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-    .tarjeta { border: 1.5px solid #f0d6da; border-radius: 10px; overflow: hidden; }
+    .tarjeta { border: 1.5px solid #e6c2c8; border-radius: 10px; overflow: hidden; }
     .tarjeta h2 { margin: 0; padding: 5px 10px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #fff; background: ${ROJO}; border-bottom: 3px solid ${AMARILLO}; }
     .tarjeta.oscura h2 { background: ${ROJO_OSCURO}; }
     .rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; padding: 6px 10px 8px; }
-    .dato { padding: 3px 0; border-bottom: 1px dashed #ebe0e1; }
-    .dato small { display: block; font-size: 7.5px; text-transform: uppercase; letter-spacing: .06em; color: #8a7a7c; }
-    .dato span { font-weight: 600; font-size: 10px; }
+    .dato { padding: 3px 0; border-bottom: 1px dashed #d9c6c8; }
+    .dato small { display: block; font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: ${TEXTO_SECUNDARIO}; }
+    .dato span { font-weight: 700; font-size: 10px; color: #111; }
     .dato.completo { grid-column: 1 / -1; }
 
     /* ---- Secciones y tablas ---- */
@@ -192,16 +194,16 @@ export const htmlPackingList = ({ despacho: d, tarimas, lotes }: DatosPacking, l
     .seccion h2 { margin: 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: ${ROJO}; }
     .seccion .linea { flex: 1; height: 3px; background: linear-gradient(90deg, ${ROJO} 0 75%, ${AMARILLO} 75%); border-radius: 3px; }
     .seccion .pill { background: ${AMARILLO}; color: ${ROJO_OSCURO}; font-weight: 800; font-size: 9px; padding: 2px 10px; border-radius: 999px; }
-    table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1.5px solid #f0d6da; border-radius: 10px; overflow: hidden; }
-    th { background: ${ROJO}; color: #fff; font-size: 8px; text-transform: uppercase; letter-spacing: .06em; padding: 5px 6px; text-align: left; }
-    td { padding: 5px 6px; border-bottom: 1px solid #f6e9eb; vertical-align: middle; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1.5px solid #e6c2c8; border-radius: 10px; overflow: hidden; }
+    th { background: ${ROJO}; color: #fff; font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; padding: 5px 6px; text-align: left; }
+    td { padding: 5px 6px; border-bottom: 1px solid #f0dde0; vertical-align: middle; color: #111; }
     tr.par td { background: ${AMARILLO_CLARO}; }
     .num { font-weight: 800; color: ${ROJO}; }
     .sku { display: inline-block; background: ${ROJO_CLARO}; color: ${ROJO_OSCURO}; font-family: Consolas, "Courier New", monospace; font-weight: 800; font-size: 9px; padding: 2px 7px; border-radius: 6px; }
-    .desc { font-size: 8.5px; }
+    .desc { font-size: 8.5px; font-weight: 600; }
     .r { text-align: right; } .c { text-align: center; } .b { font-weight: 700; }
-    .mono { font-family: Consolas, "Courier New", monospace; font-size: 8.5px; }
-    .vacio { color: #888; padding: 10px; }
+    .mono { font-family: Consolas, "Courier New", monospace; font-size: 8.5px; font-weight: 600; }
+    .vacio { color: ${TEXTO_SECUNDARIO}; font-weight: 700; padding: 10px; }
     .pct { width: 90px; white-space: nowrap; }
     .barra { display: inline-block; vertical-align: middle; width: 52px; height: 7px; background: #f3dfe2; border-radius: 999px; overflow: hidden; margin-right: 5px; }
     .barra i { display: block; height: 100%; background: linear-gradient(90deg, ${ROJO}, ${AMARILLO}); }
@@ -209,18 +211,25 @@ export const htmlPackingList = ({ despacho: d, tarimas, lotes }: DatosPacking, l
     tfoot td { background: ${ROJO_OSCURO}; color: #fff; font-weight: 800; font-size: 10px; border: 0; }
     tfoot .total { color: ${AMARILLO}; font-size: 12px; }
 
-    .obs { margin-top: 10px; padding: 7px 10px; border-left: 5px solid ${AMARILLO}; background: ${AMARILLO_CLARO}; border-radius: 0 8px 8px 0; }
+    .obs { margin-top: 10px; padding: 7px 10px; border-left: 5px solid ${AMARILLO}; background: ${AMARILLO_CLARO}; border-radius: 0 8px 8px 0; font-weight: 600; }
     .obs b { color: ${ROJO}; }
 
     /* ---- Firmas ---- */
     .firmas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 34px; }
     .firma { text-align: center; }
     .firma .raya { border-top: 2px solid ${ROJO}; margin-bottom: 4px; }
-    .firma strong { display: block; font-size: 9.5px; color: ${ROJO_OSCURO}; }
-    .firma small { color: #777; }
+    .firma strong { display: block; font-size: 10px; color: ${ROJO_OSCURO}; }
+    .firma small { display: block; font-size: 8.5px; font-weight: 700; color: ${TEXTO_SECUNDARIO}; }
 
-    .pie { margin-top: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 8px; color: #777; }
+    .pie { margin-top: 14px; display: flex; justify-content: space-between; align-items: center; font-size: 8.5px; font-weight: 700; color: ${TEXTO_SECUNDARIO}; }
     tr, .tarjeta, .firmas { page-break-inside: avoid; }
+
+    /* ---- Al imprimir: textos secundarios en negro ---- */
+    @media print {
+        html { background: #fff; }
+        .hoja { width: auto; min-height: auto; margin: 0; padding: 0; box-shadow: none; }
+        .empresa .area, .dato small, .dato span, td, .firma small, .pie, .vacio, .obs { color: #000 !important; }
+    }
 </style>
 </head>
 <body>

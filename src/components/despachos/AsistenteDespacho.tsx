@@ -29,6 +29,7 @@ import { normalizarPlaca } from "../../services/tractocamiones.service";
 import * as cajasService from "../../services/cajasRefrigeradas.service";
 import { fechaCorta, hoyISO, normalizar } from "../../utils/formato";
 import { comprimirFoto, subirASharePoint } from "../../utils/subirFoto";
+import CamaraFoto from "../ui/CamaraFoto";
 import type { LineaFletera } from "../../types/lineaFletera";
 import type { Operador } from "../../types/operador";
 import type { Tractocamion } from "../../types/tractocamion";
@@ -70,6 +71,9 @@ import "../../styles/despachoTarimas.css";
 //                 entrega de la fruta que sube; si son varias, la más
 //                 próxima). La CITA y la ORDEN DE VENTA las agrega
 //                 Transporte después: aquí no se capturan.
+//   Las fotos se toman con la CÁMARA EN VIVO del dispositivo (pide permiso
+//   la primera vez) y se pueden ir tomando una tras otra; también se pueden
+//   elegir de la galería.
 //   7 Evidencias  fotos de la carga (mínimo 1, máximo 12) y 1 video
 //                 opcional. Aquí se confirma.
 //
@@ -113,6 +117,21 @@ function SelectorFotos({
 }) {
     const entrada = useRef<HTMLInputElement | null>(null);
     const [procesando, setProcesando] = useState(false);
+    const [camara, setCamara] = useState(false);
+    // Copia viva de las fotos: la cámara entrega varias seguidas
+    const actuales = useRef(fotos);
+    actuales.current = fotos;
+
+    const agregarUna = async (f: File) => {
+        setProcesando(true);
+        try {
+            const lista = [...actuales.current, await comprimirFoto(f)].slice(0, max);
+            actuales.current = lista;
+            onCambio(lista);
+        } finally {
+            setProcesando(false);
+        }
+    };
     const vistas = useMemo(() => fotos.map((f) => URL.createObjectURL(f)), [fotos]);
     useEffect(() => () => vistas.forEach((u) => URL.revokeObjectURL(u)), [vistas]);
 
@@ -165,14 +184,19 @@ function SelectorFotos({
                     </div>
                 ))}
                 {fotos.length < max && (
-                    <button
-                        type="button"
-                        className="boton boton--claro boton--auto"
-                        onClick={() => entrada.current?.click()}
-                        disabled={deshabilitado || procesando}
-                    >
-                        <Camera size={16} /> {procesando ? "Procesando…" : fotos.length ? "Agregar foto" : "Tomar fotos"}
-                    </button>
+                    <>
+                        <button
+                            type="button"
+                            className="boton boton--claro boton--auto"
+                            onClick={() => setCamara(true)}
+                            disabled={deshabilitado || procesando}
+                        >
+                            <Camera size={16} /> {procesando ? "Procesando…" : fotos.length ? "Tomar más" : "Tomar fotos"}
+                        </button>
+                        <button type="button" className="enlace" onClick={() => entrada.current?.click()} disabled={deshabilitado || procesando}>
+                            Galería
+                        </button>
+                    </>
                 )}
             </div>
             <small className="campo__ayuda">
@@ -182,7 +206,6 @@ function SelectorFotos({
                 ref={entrada}
                 type="file"
                 accept="image/*"
-                capture="environment"
                 multiple
                 hidden
                 onChange={(e) => {
@@ -190,6 +213,9 @@ function SelectorFotos({
                     e.target.value = "";
                 }}
             />
+            {camara && (
+                <CamaraFoto titulo={etiqueta} llevadas={fotos.length} max={max} onFoto={agregarUna} onCerrar={() => setCamara(false)} />
+            )}
         </div>
     );
 }
