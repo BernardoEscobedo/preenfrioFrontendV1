@@ -8,7 +8,9 @@ import type { CamaraStock, RespuestaTrasladoBloque } from "../../types/movimient
 import type { BloqueTarimas } from "../../types/tarima";
 
 // ============================================================================
-// TRASLADAR BLOQUE A CONSERVACIÓN · supervisor+
+// TRASLADAR BLOQUE · supervisor+
+// Desde un preenfrío o una caja temporal a cualquier cámara operando
+// (la lista de destinos ya llega filtrada: sin el origen ni mantenimiento).
 // ============================================================================
 // El bloque sale completo. Se desmarcan las tarimas que todavía no llegan a
 // la temperatura óptima: esas se quedan en el preenfrío.
@@ -75,7 +77,7 @@ export default function ModalTrasladarBloque({ bloque, nombreOrigen, conservacio
     }, [seleccion]);
 
     const guardar = async () => {
-        if (!destino) return setError("Elige la conservación destino.");
+        if (!destino) return setError("Elige la cámara destino.");
         if (seleccion.length === 0) return setError("Marca al menos una tarima.");
         if (!fecha || !hora) return setError("Indica fecha y hora.");
         if (fecha > hoyISO()) return setError("La fecha no puede ser futura.");
@@ -104,7 +106,7 @@ export default function ModalTrasladarBloque({ bloque, nombreOrigen, conservacio
 
     return (
         <Modal
-            titulo={`Mover bloque ${bloque.codigo_bloque} a conservación`}
+            titulo={`Mover bloque ${bloque.codigo_bloque}`}
             subtitulo={`Desde ${nombreOrigen}`}
             onCerrar={onCerrar}
             bloqueado={enviando}
@@ -122,7 +124,7 @@ export default function ModalTrasladarBloque({ bloque, nombreOrigen, conservacio
             {error && <div className="alerta alerta--error">{error}</div>}
 
             <label className="campo campo--completo">
-                <span>Conservación destino</span>
+                <span>Cámara destino</span>
                 <select value={destino} onChange={(e) => setDestino(e.target.value)} disabled={enviando}>
                     <option value="">Selecciona…</option>
                     {opciones.map((c) => (
@@ -132,11 +134,11 @@ export default function ModalTrasladarBloque({ bloque, nombreOrigen, conservacio
                     ))}
                 </select>
                 {camaraDestino && seleccion.length > libres && (
-                    <small className="campo__mensaje">Solo hay {libres} espacio(s) libre(s): la conserva quedará sobreocupada.</small>
+                    <small className="campo__mensaje">Solo hay {libres} espacio(s) libre(s): la cámara quedará sobreocupada.</small>
                 )}
             </label>
 
-            <p className="pieza__vacio">Desmarca las tarimas que no han llegado a la temperatura óptima: se quedan en el preenfrío.</p>
+            <p className="pieza__vacio">Desmarca las tarimas que no han llegado a la temperatura óptima: se quedan en {nombreOrigen}.</p>
             <ul className="mover__lista">
                 {bloque.tarimas.map((t) => (
                     <li key={t.id_tarima}>

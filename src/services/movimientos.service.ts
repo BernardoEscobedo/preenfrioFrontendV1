@@ -13,8 +13,9 @@ import type {
 // ============================================================================
 // MOVIMIENTOS · endpoints
 // ============================================================================
-//   GET  /ocupaciones/tablero?tipo_camara=1|2     stock por cámara
-//   GET  /tarimas?id_camara=                      bloques del preenfrío
+//   GET  /ocupaciones/tablero?tipo_camara=1|2|3   stock por cámara
+//                                                 (3 = cajas temporales abiertas)
+//   GET  /tarimas?id_camara=                      bloques de la cámara o caja
 //   POST /movimientos/bloque                      trasladar bloque (supervisor+)
 //   GET  /movimientos/trasladables?id_camara=     fruta dentro (suelta y en bloque)
 //   POST /movimientos                             traslado suelto (supervisor+)
@@ -22,13 +23,21 @@ import type {
 //   POST /movimientos/:id/revertir { motivo }     reversa (supervisor+)
 // ============================================================================
 
-/** Stock de preenfríos y conservaciones en una sola lista */
+/**
+ * Stock de preenfríos, conservaciones y CAJAS TEMPORALES abiertas en una sola
+ * lista. La caja funciona como una cámara más: es origen (bloques y fruta sin
+ * bloque) y destino de los traslados.
+ */
 export const getStock = async (): Promise<CamaraStock[]> => {
-    const [pre, con] = await Promise.all([
+    const [pre, con, cajas] = await Promise.all([
         api.get<{ camaras: CamaraStock[] }>("/ocupaciones/tablero", { params: { tipo_camara: 1 } }),
-        api.get<{ camaras: CamaraStock[] }>("/ocupaciones/tablero", { params: { tipo_camara: 2 } })
+        api.get<{ camaras: CamaraStock[] }>("/ocupaciones/tablero", { params: { tipo_camara: 2 } }),
+        // Solo las cajas abiertas (las cerradas quedan con estado 0)
+        api
+            .get<{ camaras: CamaraStock[] }>("/ocupaciones/tablero", { params: { tipo_camara: 3, solo_operativas: 1 } })
+            .catch(() => ({ data: { camaras: [] as CamaraStock[] } }))
     ]);
-    return [...(pre.data?.camaras ?? []), ...(con.data?.camaras ?? [])];
+    return [...(pre.data?.camaras ?? []), ...(con.data?.camaras ?? []), ...(cajas.data?.camaras ?? [])];
 };
 
 export const trasladarBloque = async (datos: TrasladoBloque) => {
