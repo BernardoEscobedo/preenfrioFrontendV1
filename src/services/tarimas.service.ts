@@ -4,7 +4,9 @@ import type { CamaraBloques, LoteCamara, PulpeoHistorial, RespuestaBloques, Tari
 // ============================================================================
 // BLOQUES POR TARIMA Y PULPEOS · endpoints
 // ============================================================================
-//   GET   /ocupaciones/tablero?tipo_camara=1|2   cámaras (selector)
+//   GET   /tarimas/camaras                        pestañas: preenfríos,
+//                                                 conservaciones y cajas
+//                                                 temporales abiertas
 //   GET   /tarimas?id_camara=                     bloques con tarimas
 //   GET   /tarimas/lotes?id_camara=               lotes para armar
 //   POST  /tarimas/bloques                        armar
@@ -15,16 +17,12 @@ import type { CamaraBloques, LoteCamara, PulpeoHistorial, RespuestaBloques, Tari
 //   POST  /tarimas/pulpeo/confirmar               pulpeo · paso 3
 //   GET   /evidencias/pulpeos/archivo/:id/url     ver foto
 //
-// El traslado del bloque a conservación está en movimientos.service
-// (trasladarBloque).
+// El traslado del bloque está en movimientos.service (trasladarBloque).
 // ============================================================================
 
 export const getCamaras = async (): Promise<CamaraBloques[]> => {
-    const [pre, con] = await Promise.all([
-        api.get<{ camaras: CamaraBloques[] }>("/ocupaciones/tablero", { params: { tipo_camara: 1 } }),
-        api.get<{ camaras: CamaraBloques[] }>("/ocupaciones/tablero", { params: { tipo_camara: 2 } })
-    ]);
-    return [...(pre.data?.camaras ?? []), ...(con.data?.camaras ?? [])];
+    const { data } = await api.get<{ camaras: CamaraBloques[] }>("/tarimas/camaras");
+    return Array.isArray(data?.camaras) ? data.camaras : [];
 };
 
 export const getBloques = async (id_camara: number) => {

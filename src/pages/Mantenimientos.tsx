@@ -8,6 +8,7 @@ import {
     History,
     LogIn,
     Play,
+    Plus,
     RefreshCw,
     Snowflake,
     Warehouse,
@@ -19,6 +20,7 @@ import ModalMantenimiento from "../components/mantenimientos/ModalMantenimiento"
 import ModalFinalizar from "../components/mantenimientos/ModalFinalizar";
 import ModalReubicar from "../components/mantenimientos/ModalReubicar";
 import PanelFruta from "../components/mantenimientos/PanelFruta";
+import ModalContratarCaja from "../components/mantenimientos/ModalContratarCaja";
 import ModalMotivo from "../components/ui/ModalMotivo";
 import ModalConfirmar from "../components/ui/ModalConfirmar";
 import Avisos from "../components/ui/Avisos";
@@ -50,6 +52,10 @@ import "../styles/mantenimientos.css";
 //                     despacho. Es obligatorio.
 //   Cajas temporales  cajas de línea fletera usadas como cámara temporal:
 //                     su fruta, reingresar a una cámara y cerrar.
+//                     "Contratar caja" (permiso mantenimientos.contratar_caja):
+//                     para una cámara fuera de servicio, una cámara llena o
+//                     una zona sin preenfrío (Tabasco). El costo lo captura
+//                     Transporte en Costos de transporte.
 //   Historial         todos los mantenimientos, con filtros.
 //
 // Se refresca cada minuto (los preventivos arrancan solos a su hora).
@@ -82,7 +88,8 @@ const sumarDias = (iso: string, dias: number) => {
 const persona = (n: string | null, a: string | null, u: string | null) => [n, a].filter(Boolean).join(" ") || u || "—";
 
 export default function Mantenimientos() {
-    const { usuario } = useAuth();
+    const { usuario, puedeHacer } = useAuth();
+    const puedeContratar = puedeHacer("mantenimientos.contratar_caja");
     const { avisos, mostrar, quitar } = useAvisos();
     const esCoordinador = tieneRol(usuario, ROLES.COORDINADOR);
 
@@ -99,6 +106,7 @@ export default function Mantenimientos() {
     const [reubicando, setReubicando] = useState<OrigenReubicar | null>(null);
     const [cerrandoCaja, setCerrandoCaja] = useState<CajaTemporal | null>(null);
     const [pendienteSacar, setPendienteSacar] = useState<number | null>(null);
+    const [contratando, setContratando] = useState<{ camara: CamaraMantenimiento | null } | null>(null);
 
     // ---- Historial ----
     const [historial, setHistorial] = useState<Mantenimiento[]>([]);
@@ -169,6 +177,7 @@ export default function Mantenimientos() {
         setCancelando(null);
         setReubicando(null);
         setCerrandoCaja(null);
+        setContratando(null);
     };
 
     const terminar = async (r: RespuestaMantenimiento) => {
@@ -361,6 +370,15 @@ export default function Mantenimientos() {
                                         <button type="button" className="boton boton--claro boton--auto" onClick={() => setRegistrando({ camara: c, modo: "preventivo" })}>
                                             <CalendarClock size={16} /> Programar preventivo
                                         </button>
+                                        {puedeContratar && (
+
+                                            <button type="button" className="boton boton--claro boton--auto" onClick={() => setContratando({ camara: c })}>
+
+                                                <Plus size={16} /> Contratar caja
+
+                                            </button>
+
+                                        )}
                                     </div>
                                     {fuera && conFruta && c.id_activo && (
                                         <small className="mant__aviso-final">Para finalizar, primero saca la fruta de la cámara.</small>
@@ -372,11 +390,19 @@ export default function Mantenimientos() {
                 ))}
 
             {/* ================= CAJAS TEMPORALES ================= */}
+            {pestana === "cajas" && puedeContratar && (
+                <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+                    <button type="button" className="boton boton--primario boton--auto" onClick={() => setContratando({ camara: null })}>
+                        <Plus size={16} /> Contratar caja refrigerada
+                    </button>
+                </div>
+            )}
+
             {pestana === "cajas" &&
                 (cajas.length === 0 ? (
                     <div className="crud__vacio">
                         <Container size={40} />
-                        <p>No hay cajas temporales abiertas. Se abren al sacar la fruta de una cámara fuera de servicio.</p>
+                        <p>No hay cajas temporales abiertas. Se abren al sacar la fruta de una cámara fuera de servicio o con “Contratar caja refrigerada”.</p>
                     </div>
                 ) : (
                     <div className="mant__camaras">
@@ -390,7 +416,7 @@ export default function Mantenimientos() {
                                 <div className="mant__estado">
                                     <strong>{k.razon_social}</strong>
                                     <small>
-                                        Placas {k.placas_caja} · Eco {k.numero_economico} · de {k.camara_origen ?? "—"}
+                                        Placas {k.placas_caja} · Eco {k.numero_economico} · {k.camara_origen ? `de ${k.camara_origen}` : `zona ${(k as CajaTemporal & { zona?: string }).zona ?? "—"}`}
                                     </small>
                                     <small>Abierta {fechaHora(k.fecha_hora_apertura)}</small>
                                     <small>
@@ -544,6 +570,29 @@ export default function Mantenimientos() {
 
             {registrando && (
                 <ModalMantenimiento camara={registrando.camara} modo={registrando.modo} onGuardado={terminar} onCerrar={() => setRegistrando(null)} />
+            )}
+
+            {contratando && (
+
+
+                <ModalContratarCaja
+
+
+                    camaras={camaras.filter((c) => [1, 2].includes(Number(c.tipo_camara)))}
+
+
+                    camaraInicial={contratando.camara}
+
+
+                    onGuardado={terminar}
+
+
+                    onCerrar={() => setContratando(null)}
+
+
+                />
+
+
             )}
 
             {finalizando && <ModalFinalizar camara={finalizando} onGuardado={terminar} onCerrar={() => setFinalizando(null)} />}

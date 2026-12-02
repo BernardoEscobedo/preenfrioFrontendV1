@@ -7,6 +7,7 @@ import {
     Clock,
     History,
     Layers,
+    Package,
     RefreshCw,
     Search,
     Snowflake,
@@ -36,7 +37,10 @@ import "../styles/movimientos.css";
 import "../styles/bloques.css";
 
 // ============================================================================
-// MOVIMIENTOS · preenfrío → conservación y stock
+// MOVIMIENTOS · traslados entre cámaras y stock
+// CAJA TEMPORAL abierta: funciona como una cámara más. Es origen (bloques
+// y fruta sin bloque) y se puede mandar a CUALQUIER cámara operando que no
+// sea la de origen ni esté en mantenimiento. Si queda vacía, se cierra.
 // ============================================================================
 //   Stock arriba       tarjetas por cámara (preenfrío y conserva). Se
 //                      refresca cada minuto.
@@ -122,7 +126,7 @@ export default function Movimientos() {
     const cargarBloques = useCallback(async (camaras: CamaraStock[]) => {
         setCargandoBloques(true);
         try {
-            const pre = camaras.filter((c) => Number(c.tipo_camara) === 1);
+            const pre = camaras.filter((c) => [1, 3].includes(Number(c.tipo_camara)));
             const respuestas = await Promise.all(pre.map((c) => tarimasService.getBloques(c.id_camara)));
             setBloques(respuestas.flatMap((r, i) => r.bloques.map((b) => ({ bloque: b, camara: pre[i] }))));
         } catch (e) {
@@ -177,8 +181,9 @@ export default function Movimientos() {
     }, [pestana, cargarRegistro]);
 
     // ---- Derivados ----
-    const preenfrios = stock.filter((c) => Number(c.tipo_camara) === 1);
-    const conservaciones = stock.filter((c) => Number(c.tipo_camara) === 2);
+    const preenfrios = stock.filter((c) => [1, 3].includes(Number(c.tipo_camara)));
+    // Destinos de un traslado: cualquier cámara operando que no sea el origen
+    const destinosDe = (id_origen: number) => stock.filter((c) => c.id_camara !== id_origen && !c.en_mantenimiento);
 
     const sueltos = trasladables.filter((p) => num(p.cajas_en_bloques) === 0);
     const enBloque = trasladables.length - sueltos.length;
@@ -249,7 +254,7 @@ export default function Movimientos() {
     // ---- Vista ----
     return (
         <div className="crud">
-            <EncabezadoPagina titulo="Movimientos" subtitulo="Preenfrío a conservación y stock en tiempo real">
+            <EncabezadoPagina titulo="Movimientos" subtitulo="Traslados entre cámaras y stock en tiempo real">
                 <button
                     type="button"
                     className="boton-icono boton-icono--borde"
@@ -270,13 +275,14 @@ export default function Movimientos() {
             <section className="mov__stock">
                 {stock.map((c) => {
                     const pre = Number(c.tipo_camara) === 1;
+                    const caja = Number(c.tipo_camara) === 3;
                     const pct = Math.min(num(c.porcentaje_ocupacion), 100);
                     return (
                         <div key={c.id_camara} className={`mov__camara ${pre ? "" : "mov__camara--conserva"}`}>
                             <div className="mov__camara-cabeza">
-                                {pre ? <Snowflake size={18} /> : <Warehouse size={18} />}
+                                {pre ? <Snowflake size={18} /> : caja ? <Package size={18} /> : <Warehouse size={18} />}
                                 <strong>{c.nombre_camara}</strong>
-                                <span className="chip chip--gris">{pre ? "Preenfrío" : "Conservación"}</span>
+                                <span className="chip chip--gris">{pre ? "Preenfrío" : caja ? "Caja temporal" : "Conservación"}</span>
                             </div>
                             <div className="mov__barra" aria-hidden="true">
                                 <span style={{ width: `${pct}%` }} className={pct >= 100 ? "llena" : ""} />
@@ -288,7 +294,7 @@ export default function Movimientos() {
                                 <span>
                                     <strong>{num(c.cajas_ocupadas).toLocaleString("es-MX")}</strong> cj
                                 </span>
-                                {pre && num(c.tarimas_en_espera) > 0 && (
+                                {(pre || caja) && num(c.tarimas_en_espera) > 0 && (
                                     <span>
                                         <Clock size={12} className="icono-en-linea" /> {num(c.tarimas_en_espera)} en espera
                                     </span>
@@ -323,7 +329,7 @@ export default function Movimientos() {
                     ) : bloques.length === 0 ? (
                         <div className="crud__vacio">
                             <Layers size={40} />
-                            <p>No hay bloques en los preenfríos. Se arman en Bloques y pulpeos.</p>
+                            <p>No hay bloques en los preenfríos ni en las cajas temporales. Se arman en Bloques y pulpeos.</p>
                         </div>
                     ) : (
                         <div className="tabla-contenedor">
@@ -331,7 +337,7 @@ export default function Movimientos() {
                                 <thead>
                                     <tr>
                                         <th>Bloque</th>
-                                        <th>Preenfrío</th>
+                                        <th>Origen</th>
                                         <th>Tarimas</th>
                                         <th>Temperatura</th>
                                         <th>Tiempo dentro</th>
@@ -352,7 +358,7 @@ export default function Movimientos() {
                                                 <td data-etiqueta="Bloque">
                                                     <span className="lote-chip mono">{b.codigo_bloque}</span>
                                                 </td>
-                                                <td data-etiqueta="Preenfrío">{c.nombre_camara}</td>
+                                                <td data-etiqueta="Origen">{c.nombre_camara}</td>
                                                 <td data-etiqueta="Tarimas">
                                                     <div className="celda-doble">
                                                         <span>
@@ -392,7 +398,7 @@ export default function Movimientos() {
                                                             type="button"
                                                             className="boton boton--primario boton--auto boton--chico"
                                                             onClick={() => setMoviendoBloque({ bloque: b, camara: c })}
-                                                            disabled={conservaciones.length === 0}
+                                                            disabled={destinosDe(c.id_camara).length === 0}
                                                             aria-label={`Mover bloque ${b.codigo_bloque}`}
                                                         >
                                                             <ArrowRight size={16} /> Mover
@@ -465,7 +471,7 @@ export default function Movimientos() {
                     ) : visiblesMover.length === 0 ? (
                         <div className="crud__vacio">
                             <Boxes size={40} />
-                            <p>{buscarMover || preenfrio ? "Nada coincide con los filtros." : "No hay fruta suelta en los preenfríos."}</p>
+                            <p>{buscarMover || preenfrio ? "Nada coincide con los filtros." : "No hay fruta suelta en los preenfríos ni en las cajas temporales."}</p>
                         </div>
                     ) : (
                         <div className="tabla-contenedor">
@@ -530,8 +536,8 @@ export default function Movimientos() {
                                                             type="button"
                                                             className="boton boton--primario boton--auto boton--chico"
                                                             onClick={() => setMoviendo(p)}
-                                                            disabled={conservaciones.length === 0}
-                                                            aria-label={`Mover ${p.codigo_lote ?? ""} a conservación`}
+                                                            disabled={destinosDe(p.id_camara).length === 0}
+                                                            aria-label={`Mover ${p.codigo_lote ?? ""}`}
                                                         >
                                                             <ArrowRight size={16} /> Mover
                                                         </button>
@@ -701,7 +707,7 @@ export default function Movimientos() {
                 <ModalTrasladarBloque
                     bloque={moviendoBloque.bloque}
                     nombreOrigen={moviendoBloque.camara.nombre_camara}
-                    conservaciones={conservaciones}
+                    conservaciones={destinosDe(moviendoBloque.camara.id_camara)}
                     ubicacionOrigen={moviendoBloque.camara.ubicacion}
                     onGuardado={alTrasladarBloque}
                     onCerrar={() => setMoviendoBloque(null)}
@@ -711,7 +717,7 @@ export default function Movimientos() {
             {moviendo && (
                 <ModalTrasladar
                     proceso={moviendo}
-                    conservaciones={conservaciones}
+                    conservaciones={destinosDe(moviendo.id_camara)}
                     ubicacionOrigen={ubicacionDe(moviendo.id_camara)}
                     onGuardado={alTrasladar}
                     onCerrar={() => setMoviendo(null)}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Clock, Layers, Plus, RefreshCw, Snowflake, Thermometer, Warehouse } from "lucide-react";
+import { AlertTriangle, Clock, Layers, Package, Plus, RefreshCw, Snowflake, Thermometer, Warehouse } from "lucide-react";
 import EncabezadoPagina from "../components/layout/EncabezadoPagina";
 import ModalArmarBloque from "../components/bloques/ModalArmarBloque";
 import ModalTarima from "../components/bloques/ModalTarima";
@@ -33,6 +33,9 @@ import "../styles/bloques.css";
 // El traslado del bloque a conservación (completo o parcial) se hace en
 // Movimientos. Las posiciones que ya pasaron a otra cámara se muestran
 // como "En <cámara>".
+//
+// CAJA TEMPORAL abierta: sale como una pestaña más (icono de caja). Hereda
+// las reglas de su cámara de origen (si salió de preenfrío, semáforo y 5 h).
 //
 // Se refresca cada minuto: el color cambia solo conforme pasa el tiempo.
 // ============================================================================
@@ -84,7 +87,8 @@ export default function BloquesPulpeos() {
     }, [cargar]);
 
     const camara = camaras.find((c) => c.id_camara === idCamara) ?? null;
-    const preenfrio = Number(camara?.tipo_camara) === 1;
+    const preenfrio = Number(camara?.tipo_camara) === 1 || Number(camara?.tipo_camara) === 3;
+    const icono = (tipo: number) => (tipo === 1 ? <Snowflake size={16} /> : tipo === 3 ? <Package size={16} /> : <Warehouse size={16} />);
 
     const terminar = (mensaje: string) => {
         setArmando(null);
@@ -117,7 +121,7 @@ export default function BloquesPulpeos() {
                         className={c.id_camara === idCamara ? "activo" : ""}
                         onClick={() => setIdCamara(c.id_camara)}
                     >
-                        {Number(c.tipo_camara) === 1 ? <Snowflake size={16} /> : <Warehouse size={16} />} {c.nombre_camara}
+                        {icono(Number(c.tipo_camara))} {c.nombre_camara}
                     </button>
                 ))}
             </div>
