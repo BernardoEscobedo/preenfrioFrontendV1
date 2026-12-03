@@ -29,7 +29,9 @@ const normalizar = (datos: EmpleadoForm) => {
         nombre: limpiar(d.nombre),
         apellidos: limpiar(d.apellidos),
         turno: limpiar(d.turno),
-        id_zona: d.id_zona === undefined || d.id_zona === null || d.id_zona === "" ? null : Number(d.id_zona)
+        id_zona: d.id_zona == null
+        ? null
+        : Number(d.id_zona)
     };
 };
 

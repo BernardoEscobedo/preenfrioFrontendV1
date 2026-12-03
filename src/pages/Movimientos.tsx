@@ -726,6 +726,7 @@ export default function Movimientos() {
 
             {revirtiendo && (
                 <ModalMotivo
+                    tono="peligro"
                     titulo={`Revertir movimiento #${revirtiendo.id_movimiento}`}
                     descripcion={
                         <>

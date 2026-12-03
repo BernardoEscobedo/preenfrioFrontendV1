@@ -261,7 +261,13 @@ export default function ModalContratarCaja({ camaras, camaraInicial, onGuardado,
                 if (z.length === 1) setIdZona(String(z[0].id_zona));
                 setLineas([...l].sort((a, b) => a.razon_social.localeCompare(b.razon_social, "es")));
                 setCajasCat(k);
-                setOcupadas(new Set(abiertas.map((c) => c.placas_caja)));
+                setOcupadas(
+                    new Set(
+                        abiertas
+                        .map((c) => c.placas_caja)
+                        .filter((placa): placa is string => placa !== null)
+                    )
+                );
                 setTractosCat(tr);
             })
             .catch((e) => vivo && setError(mensajeError(e)))

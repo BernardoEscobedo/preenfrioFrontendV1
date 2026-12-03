@@ -621,6 +621,7 @@ export default function Mantenimientos() {
 
             {cancelando && (
                 <ModalMotivo
+                    tono="peligro"
                     titulo={`Cancelar preventivo · ${cancelando.nombre_camara}`}
                     descripcion={<p>{cancelando.motivo_programado}. La cámara sigue operando.</p>}
                     obligatorio

@@ -6,6 +6,7 @@ import * as produccionService from "../../services/produccion.service";
 import * as fleteService from "../../services/fletePlaneado.service";
 import PlanearFleteColima from "./PlanearFleteColima";
 import { useAuth } from "../../context/AuthContext";
+import { FEATURES } from "../../config/features";
 import { fechaCorta, normalizar } from "../../utils/formato";
 import type { TipoAviso } from "../../hooks/useAvisos";
 import type { CamaraPreenfrio, Produccion, ProduccionSinCamara } from "../../types/produccion";
@@ -38,7 +39,8 @@ import type { CatalogosFlete } from "../../types/fletePlaneado";
 //
 //   Flete Colima    junta líneas del mismo CEDIS y les planea el flete en
 //                   borrador: la OC es el id_flete. La pestaña solo aparece
-//                   si el usuario tiene "Planear flete (Colima)" Y la zona
+//                   si Costos Logísticos está habilitado, el usuario tiene
+//                   "Planear flete (Colima)" Y la zona
 //                   COLIMA (el admin siempre). Sin eso ni se piden sus
 //                   catálogos.
 //
@@ -49,7 +51,8 @@ import type { CatalogosFlete } from "../../types/fletePlaneado";
 type Vista = "sin" | "asignados" | "fletes";
 
 /** Línea de la tabla: común a las dos vistas */
-type Linea = ProduccionSinCamara & Partial<Pick<Produccion, "id_camara" | "nombre_camara" | "estado" | "cajas_recibidas" | "tarimas_recibidas">>;
+type Linea = Omit<ProduccionSinCamara, "transito"> &
+    Partial<Pick<Produccion, "id_camara" | "nombre_camara" | "estado" | "cajas_recibidas" | "tarimas_recibidas">>;
 
 const SIN_PREENFRIO = "sin";
 const ZONA_COLIMA = 2;
@@ -64,7 +67,10 @@ interface Props {
 export default function AsignarPreenfrio({ semana, mostrar, onAsignado }: Props) {
     const { puedeHacer, esAdmin, acceso } = useAuth();
     const puedeAsignar = puedeHacer("produccion.asignar_camara");
-    const puedeFlete = puedeHacer("produccion.planear_flete") && (esAdmin || acceso.zonas.includes(ZONA_COLIMA));
+    const puedeFlete =
+        FEATURES.COSTOS_LOGISTICOS &&
+        puedeHacer("produccion.planear_flete") &&
+        (esAdmin || acceso.zonas.includes(ZONA_COLIMA));
 
     const [vista, setVista] = useState<Vista>("sin");
     const [sinCamara, setSinCamara] = useState<ProduccionSinCamara[]>([]);
