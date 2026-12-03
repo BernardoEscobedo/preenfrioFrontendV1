@@ -32,6 +32,7 @@ import { fechaCorta, fechaHora, horaCorta } from "../../utils/formato";
 import type { TipoAviso } from "../../hooks/useAvisos";
 import type { DespachoCompleto, LineaDespacho, LineaOtroCliente } from "../../types/despacho";
 import BotonPackingList from "./BotonPackingList";
+import EvidenciasDespacho from "./EvidenciasDespacho";
 
 // ============================================================================
 // DETALLE DEL DESPACHO
@@ -47,6 +48,7 @@ import BotonPackingList from "./BotonPackingList";
 //   Corregir             coordinador+   cerrado (con motivo, auditado)
 //   Reabrir              admin          cerrado (con motivo, auditado)
 //   Eliminar             admin          borrador SIN líneas
+//   Ver evidencias       despachos.ver  siempre (inocuidad por caja y carga)
 //
 // Ocultar botones es comodidad: quien decide de verdad es el backend, y sus
 // mensajes (409/403) se muestran tal cual.
@@ -499,6 +501,7 @@ export default function DetalleDespacho({ idDespacho, onVolver, onCambio, mostra
                             </button>
                         )}
                     </section>
+                    <EvidenciasDespacho idDespacho={despacho.id_despacho} />
                     <section className="panel acciones-doc">
                         <BotonPackingList idDespacho={despacho.id_despacho} onError={(m) => mostrar("error", m)} />
                     </section>
