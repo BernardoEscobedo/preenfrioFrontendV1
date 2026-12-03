@@ -8,9 +8,11 @@ import "../styles/login.css";
 // ============================================================================
 // LOGIN · pantalla dividida
 // ============================================================================
-// Izquierda: /FONDO_LOGIN.jpeg   ·   Derecha: formulario con /LOGO_CHANITOS.png
+// Izquierda: /FONDO_LOGIN.png   ·   Derecha: formulario con /LOGO_CHANITOS.png
 // Ambas imágenes viven en public/, por eso se usan con ruta absoluta.
 // En tablet vertical y celular se oculta la foto y queda solo el formulario.
+//
+// El ejemplo del campo Usuario es genérico: no muestra cuentas reales.
 // ============================================================================
 
 export default function Login() {
@@ -39,7 +41,6 @@ export default function Login() {
         }
 
         setEnviando(true);
-
         try {
             await iniciarSesion(usuario, password, recordar);
             navigate(destino, { replace: true });
@@ -80,7 +81,6 @@ export default function Login() {
                             {avisoSesion}
                         </div>
                     )}
-
                     {error && (
                         <div className="alerta alerta--error" role="alert">
                             {error}
@@ -93,7 +93,7 @@ export default function Login() {
                             type="text"
                             value={usuario}
                             onChange={(e) => setUsuario(e.target.value)}
-                            placeholder="ej. bescobedo"
+                            placeholder="ej. jperez"
                             autoComplete="username"
                             autoCapitalize="none"
                             autoCorrect="off"
@@ -140,10 +140,10 @@ export default function Login() {
                         {enviando ? <span className="spinner spinner--chico" /> : "Entrar"}
                     </button>
 
-                    <p className="login__pie">
-                        ¿Olvidaste tu contraseña? Pide al administrador que la restablezca.
-                    </p>
+                    <p className="login__pie">¿Olvidaste tu contraseña? Pide al administrador que la restablezca.</p>
                 </form>
+
+                <p className="login__creditos">Frutas Chanitos © {new Date().getFullYear()} · Dirección de Logística</p>
             </main>
         </div>
     );
