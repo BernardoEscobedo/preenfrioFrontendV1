@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { leerToken, guardarToken, borrarToken, registrarAlPerderSesion } from "../api/axios";
+import { leerToken, guardarToken, borrarToken, registrarAlPerderSesion, mensajeError } from "../api/axios";
 import * as authService from "../services/auth.service";
 import * as permisosService from "../services/permisos.service";
 import { ACCESO_VACIO, tienePermiso } from "../config/permissions";
@@ -56,6 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // true mientras se valida el token guardado: evita el parpadeo del login
     const [cargando, setCargando] = useState(true);
     const [avisoSesion, setAvisoSesion] = useState<string | null>(null);
+    const [errorRestauracion, setErrorRestauracion] = useState<string | null>(null);
+    const [intentoRestauracion, setIntentoRestauracion] = useState(0);
 
     const cerrarSesion = useCallback(
         (motivo: string | null = null) => {
@@ -63,6 +65,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUsuario(null);
             setAcceso(ACCESO_VACIO);
             setAvisoSesion(motivo);
+            setErrorRestauracion(null);
+            setCargando(false);
             navigate("/login", { replace: true });
         },
         [navigate]
@@ -71,26 +75,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // El interceptor de axios llama a esto ante un 401 de sesión
     useEffect(() => {
         registrarAlPerderSesion(cerrarSesion);
+        return () => registrarAlPerderSesion(null);
     }, [cerrarSesion]);
 
     const refrescarAcceso = useCallback(async () => {
-        setAcceso(aAcceso(await permisosService.getMios()));
+        const token = leerToken();
+        if (!token) return;
+        const mios = await permisosService.getMios();
+        if (leerToken() === token) setAcceso(aAcceso(mios));
     }, []);
 
     // ---- Restaurar sesión al abrir ----
     useEffect(() => {
-        if (!leerToken()) {
+        const token = leerToken();
+        if (!token) {
             setCargando(false);
             return;
         }
+        let vigente = true;
         Promise.all([authService.obtenerPerfil(), permisosService.getMios()])
             .then(([perfil, mios]) => {
+                if (!vigente || leerToken() !== token) return;
                 setUsuario(perfil);
                 setAcceso(aAcceso(mios));
+                setErrorRestauracion(null);
             })
-            .catch(() => borrarToken())
-            .finally(() => setCargando(false));
-    }, []);
+            .catch((error: unknown) => {
+                if (!vigente || leerToken() !== token) return;
+                // Un 401 válido lo maneja el interceptor. Otros errores no
+                // destruyen el token ni permiten entrar sin validar permisos.
+                setUsuario(null);
+                setAcceso(ACCESO_VACIO);
+                setErrorRestauracion(mensajeError(error));
+            })
+            .finally(() => {
+                if (vigente && leerToken() === token) setCargando(false);
+            });
+        return () => { vigente = false; };
+    }, [intentoRestauracion]);
 
     // ---- Al regresar a la ventana, permisos al día ----
     useEffect(() => {
@@ -102,25 +124,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return () => window.removeEventListener("focus", alEnfocar);
     }, [usuario, refrescarAcceso]);
 
-    const iniciarSesion = async (usuarioTexto: string, password: string, recordar: boolean) => {
+    const iniciarSesion = useCallback(async (usuarioTexto: string, password: string, recordar: boolean) => {
         const { token, usuario: datos } = await authService.login(usuarioTexto, password);
         guardarToken(token, recordar);
         try {
-            setAcceso(aAcceso(await permisosService.getMios()));
-        } catch {
-            setAcceso(ACCESO_VACIO);
+            const mios = await permisosService.getMios();
+            if (leerToken() !== token) throw new Error("La sesión ya no es válida.");
+            setAcceso(aAcceso(mios));
+            setUsuario(datos);
+            setAvisoSesion(null);
+            setErrorRestauracion(null);
+            return datos;
+        } catch (error) {
+            // No se considera autenticada una sesión nueva sin permisos verificados.
+            if (leerToken() === token) {
+                borrarToken();
+                setUsuario(null);
+                setAcceso(ACCESO_VACIO);
+            }
+            throw error;
         }
-        setUsuario(datos);
-        setAvisoSesion(null);
-        return datos;
-    };
+    }, []);
 
-    const refrescarPerfil = async () => {
+    const refrescarPerfil = useCallback(async () => {
+        const token = leerToken();
         const [perfil, mios] = await Promise.all([authService.obtenerPerfil(), permisosService.getMios()]);
+        if (!token || leerToken() !== token) throw new Error("La sesión ya no es válida.");
         setUsuario(perfil);
         setAcceso(aAcceso(mios));
         return perfil;
-    };
+    }, []);
 
     const puedeHacer = useCallback((...claves: string[]) => tienePermiso(acceso, ...claves), [acceso]);
 
@@ -138,11 +171,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             refrescarAcceso,
             puedeHacer
         }),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [usuario, acceso, cargando, avisoSesion, cerrarSesion, refrescarAcceso, puedeHacer]
+        [usuario, acceso, cargando, avisoSesion, iniciarSesion, cerrarSesion, refrescarPerfil, refrescarAcceso, puedeHacer]
     );
 
-    return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
+    return (
+        <AuthContext.Provider value={valor}>
+            {errorRestauracion && !usuario ? (
+                <main style={{ maxWidth: 480, margin: "10vh auto", padding: 24 }} className="panel">
+                    <h2>No se pudo validar tu sesión</h2>
+                    <p role="alert">{errorRestauracion}</p>
+                    <p>Tu sesión se conserva, pero no podrás acceder hasta verificar tus permisos.</p>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                        <button type="button" className="boton boton--primario boton--auto" onClick={() => {
+                            setErrorRestauracion(null);
+                            setCargando(true);
+                            setIntentoRestauracion((n) => n + 1);
+                        }}>Reintentar</button>
+                        <button type="button" className="boton boton--claro boton--auto" onClick={() => cerrarSesion()}>Cerrar sesión</button>
+                    </div>
+                </main>
+            ) : children}
+        </AuthContext.Provider>
+    );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

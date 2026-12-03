@@ -1,4 +1,6 @@
-import * as XLSX from "xlsx";
+import type { CellObject, WorkSheet } from "xlsx";
+
+// XLSX se carga solo al leer o descargar una plantilla, no al abrir Producción.
 import type { FilaExcel } from "../types/produccion";
 
 // ============================================================================
@@ -77,7 +79,7 @@ const textoAFecha = (t: string) => {
     return `${anio}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
 };
 
-const valorCelda = (celda: XLSX.CellObject | undefined): string | number | null => {
+const valorCelda = (celda: CellObject | undefined): string | number | null => {
     if (!celda || celda.t === "e" || celda.t === "z") return null;
     if (celda.t === "n" && typeof celda.v === "number") return celda.v;
     if (celda.t === "d" && celda.v instanceof Date) return celda.v.toISOString().slice(0, 10);
@@ -95,6 +97,7 @@ export interface LecturaExcel {
 // LECTURA
 // ----------------------------------------------------------------------------
 export const leerPlantillaProduccion = async (archivo: File): Promise<LecturaExcel> => {
+    const XLSX = await import("xlsx");
     const libro = XLSX.read(await archivo.arrayBuffer(), { type: "array" });
     const sistema1904 = Boolean(libro.Workbook?.WBProps?.date1904);
     let hojaVacia: string | null = null;
@@ -210,7 +213,12 @@ const INSTRUCCIONES: string[][] = [
 ];
 
 /** Convierte las columnas de fecha de un renglón a celdas fecha de Excel. */
-const aplicarFechas = (hoja: XLSX.WorkSheet, filaExcel: number, fila: (string | number)[]) => {
+const aplicarFechas = (
+    XLSX: typeof import("xlsx"),
+    hoja: WorkSheet,
+    filaExcel: number,
+    fila: (string | number)[]
+) => {
     for (const col of [4, 6]) {
         const v = fila[col];
         if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) continue;
@@ -218,7 +226,8 @@ const aplicarFechas = (hoja: XLSX.WorkSheet, filaExcel: number, fila: (string | 
     }
 };
 
-export const descargarPlantillaProduccion = () => {
+export const descargarPlantillaProduccion = async (): Promise<void> => {
+    const XLSX = await import("xlsx");
     const libro = XLSX.utils.book_new();
     const anchos = ANCHOS.map((wch) => ({ wch }));
 
@@ -230,7 +239,7 @@ export const descargarPlantillaProduccion = () => {
 
     // ---- Ejemplo ----
     const ejemplo = XLSX.utils.aoa_to_sheet([ENCABEZADOS, ...EJEMPLOS]);
-    EJEMPLOS.forEach((fila, i) => aplicarFechas(ejemplo, i + 1, fila));
+    EJEMPLOS.forEach((fila, i) => aplicarFechas(XLSX, ejemplo, i + 1, fila));
     ejemplo["!cols"] = anchos;
     XLSX.utils.book_append_sheet(libro, ejemplo, "Ejemplo");
 

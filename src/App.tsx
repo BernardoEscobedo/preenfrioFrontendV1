@@ -1,35 +1,35 @@
 import { Routes, Route, Navigate } from "react-router-dom";
+import { lazy, Suspense } from "react";
 import type { ReactElement } from "react";
+import ErrorPantalla from "./components/ErrorPantalla";
 import Login from "./pages/Login";
-import Dashboard from "./pages/Dashboard";
 import PaginaPendiente from "./pages/PaginaPendiente";
 import SinAcceso from "./pages/SinAcceso";
 import RutaProtegida from "./components/RutaProtegida";
 import MainLayout from "./layouts/MainLayout";
 import { RUTAS_MENU } from "./config/menu";
-import Productores from "./pages/catalogos/Productores";
-import Fincas from "./pages/catalogos/Fincas";
-import SkuCatalogo from "./pages/catalogos/Sku";
-import CedisCatalogo from "./pages/catalogos/Cedis";
-import Transportes from "./pages/catalogos/Transportes";
-import LineasFleteras from "./pages/catalogos/LineasFleteras";
-import Operadores from "./pages/catalogos/Operadores";
-import Tractocamiones from "./pages/catalogos/Tractocamiones";
-import CajasRefrigeradas from "./pages/catalogos/CajasRefrigeradas";
-import Empleados from "./pages/catalogos/Empleados";
-import Camaras from "./pages/catalogos/Camaras";
-import Tarifas from "./pages/catalogos/Tarifas";
-import MotivosDesviacion from "./pages/catalogos/MotivosDesviacion";
-import Usuarios from "./pages/Usuarios";
-import Despachos from "./pages/Despachos";
-import Produccion from "./pages/Produccion";
-import Recepciones from "./pages/Recepciones";
-import ColaCamara from "./pages/ColaCamara";
-import Movimientos from "./pages/Movimientos";
-import BloquesPulpeos from "./pages/BloquesPulpeos";
-import Mantenimientos from "./pages/Mantenimientos";
-import CostosTransporte from "./pages/CostosTransporte";
-import { FEATURES } from "./config/features";
+
+// Carga bajo demanda: cada pantalla se descarga al navegar a ella.
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Productores = lazy(() => import("./pages/catalogos/Productores"));
+const Fincas = lazy(() => import("./pages/catalogos/Fincas"));
+const SkuCatalogo = lazy(() => import("./pages/catalogos/Sku"));
+const CedisCatalogo = lazy(() => import("./pages/catalogos/Cedis"));
+const Transportes = lazy(() => import("./pages/catalogos/Transportes"));
+const LineasFleteras = lazy(() => import("./pages/catalogos/LineasFleteras"));
+const Operadores = lazy(() => import("./pages/catalogos/Operadores"));
+const Tractocamiones = lazy(() => import("./pages/catalogos/Tractocamiones"));
+const CajasRefrigeradas = lazy(() => import("./pages/catalogos/CajasRefrigeradas"));
+const Empleados = lazy(() => import("./pages/catalogos/Empleados"));
+const Camaras = lazy(() => import("./pages/catalogos/Camaras"));
+const Usuarios = lazy(() => import("./pages/Usuarios"));
+const Despachos = lazy(() => import("./pages/Despachos"));
+const Produccion = lazy(() => import("./pages/Produccion"));
+const Recepciones = lazy(() => import("./pages/Recepciones"));
+const ColaCamara = lazy(() => import("./pages/ColaCamara"));
+const Movimientos = lazy(() => import("./pages/Movimientos"));
+const BloquesPulpeos = lazy(() => import("./pages/BloquesPulpeos"));
+const Mantenimientos = lazy(() => import("./pages/Mantenimientos"));
 
 // ============================================================================
 // RUTAS (permisos por usuario)
@@ -61,18 +61,41 @@ const MODULOS: Record<string, ReactElement> = {
     "/produccion": <Produccion />,
     "/despachos": <Despachos />,
     "/mantenimientos": <Mantenimientos />,
-    "/usuarios": <Usuarios />,
+    "/usuarios": <Usuarios />
+};
 
-    // Registrar las pantallas de Costos Logísticos solo si están habilitadas.
-    ...(FEATURES.COSTOS_LOGISTICOS ? {
+// Vite sustituye esta variable durante el build. Las importaciones deben
+// estar dentro de la condición para permitir eliminar estos chunks.
+// Es la misma variable que utiliza FEATURES en config/features.ts.
+if (import.meta.env.VITE_ENABLE_COSTOS_LOGISTICOS === "true") {
+    const CostosTransporte = lazy(() => import("./pages/CostosTransporte"));
+    const Tarifas = lazy(() => import("./pages/catalogos/Tarifas"));
+    const MotivosDesviacion = lazy(() => import("./pages/catalogos/MotivosDesviacion"));
+
+    Object.assign(MODULOS, {
         "/costos-transporte": <CostosTransporte />,
         "/catalogos/tarifas": <Tarifas />,
         "/catalogos/motivos-desviacion": <MotivosDesviacion />
-    } : {})
-};
+    });
+}
 
 // RUTAS_MENU ya excluye los módulos deshabilitados en config/menu.ts.
 const RUTAS = RUTAS_MENU.filter((r) => r.ruta !== "/");
+
+function Pantalla({ children }: { children: ReactElement }) {
+    return (
+        <ErrorPantalla>
+            <Suspense fallback={
+                <div role="status" aria-live="polite" style={{ padding: 32, textAlign: "center" }}>
+                    <div className="spinner" />
+                    <p>Cargando módulo…</p>
+                </div>
+            }>
+                {children}
+            </Suspense>
+        </ErrorPantalla>
+    );
+}
 
 export default function App() {
     return (
@@ -82,14 +105,14 @@ export default function App() {
             <Route element={<RutaProtegida />}>
                 <Route element={<MainLayout />}>
                     <Route element={<RutaProtegida permiso="inicio.ver" />}>
-                        <Route index element={<Dashboard />} />
+                        <Route index element={<Pantalla><Dashboard /></Pantalla>} />
                     </Route>
 
                     <Route path="/sin-acceso" element={<SinAcceso />} />
 
                     {RUTAS.map((r) => (
                         <Route key={r.ruta} element={<RutaProtegida permiso={r.permiso} soloAdmin={r.permiso === null} />}>
-                            <Route path={r.ruta} element={MODULOS[r.ruta] ?? <PaginaPendiente titulo={r.etiqueta} />} />
+                            <Route path={r.ruta} element={<Pantalla key={r.ruta}>{MODULOS[r.ruta] ?? <PaginaPendiente titulo={r.etiqueta} />}</Pantalla>} />
                         </Route>
                     ))}
                 </Route>

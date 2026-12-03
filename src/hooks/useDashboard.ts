@@ -24,6 +24,8 @@ export function useDashboard(intervaloMs = 60_000) {
     // Evita dos cargas encimadas si el usuario aprieta "actualizar" justo
     // cuando entra el refresco automático
     const enCurso = useRef(false);
+    // Reintento más frecuente solo si falló la última carga.
+    const necesitaReintento = useRef(false);
 
     const refrescar = useCallback(async () => {
         if (enCurso.current) return;
@@ -33,6 +35,7 @@ export function useDashboard(intervaloMs = 60_000) {
         try {
             const r = await cargarDashboard();
 
+            necesitaReintento.current = r.sinConexion;
             setSinConexion(r.sinConexion);
 
             if (!r.sinConexion) {
@@ -40,6 +43,11 @@ export function useDashboard(intervaloMs = 60_000) {
                 setFallas(r.fallas);
                 setActualizado(new Date());
             }
+        } catch {
+            // Una excepción inesperada no debe borrar el último tablero
+            // ni dejar una promesa rechazada sin manejar.
+            necesitaReintento.current = true;
+            setSinConexion(true);
         } finally {
             enCurso.current = false;
             setRefrescando(false);
@@ -58,11 +66,20 @@ export function useDashboard(intervaloMs = 60_000) {
             if (document.visibilityState === "visible") refrescar();
         };
 
+        const reintento = window.setInterval(() => {
+            if (necesitaReintento.current && document.visibilityState === "visible") {
+                void refrescar();
+            }
+        }, 15_000);
+
         document.addEventListener("visibilitychange", alVolver);
+        window.addEventListener("online", alVolver);
 
         return () => {
             window.clearInterval(id);
+            window.clearInterval(reintento);
             document.removeEventListener("visibilitychange", alVolver);
+            window.removeEventListener("online", alVolver);
         };
     }, [refrescar, intervaloMs]);
 

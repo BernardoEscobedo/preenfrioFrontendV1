@@ -66,6 +66,7 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
     const [catalogos, setCatalogos] = useState<CatalogosCorreccion | null>(null);
 
     const [leyendo, setLeyendo] = useState(false);
+    const [descargando, setDescargando] = useState(false);
     const [evaluando, setEvaluando] = useState(false);
     const [error, setError] = useState("");
     const [filtro, setFiltro] = useState<Filtro>("todas");
@@ -86,11 +87,15 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
     }, [cargarCatalogos]);
 
     // ---- Plantilla ----
-    const descargarPlantilla = () => {
+    const descargarPlantilla = async () => {
+        if (descargando) return;
+        setDescargando(true);
         try {
-            descargarPlantillaProduccion();
+            await descargarPlantillaProduccion();
         } catch {
             mostrar("error", "No se pudo generar la plantilla");
+        } finally {
+            setDescargando(false);
         }
     };
 
@@ -231,9 +236,10 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
                             type="button"
                             className="boton boton--claro boton--auto"
                             onClick={descargarPlantilla}
-                            disabled={leyendo}
+                            disabled={leyendo || descargando}
                         >
-                            <Download size={18} /> Descargar plantilla
+                            {descargando ? <span className="spinner spinner--chico" /> : <Download size={18} />}
+                            {descargando ? "Generando plantilla…" : "Descargar plantilla"}
                         </button>
                     </div>
                     <small>
@@ -335,6 +341,7 @@ export default function ImportarProduccion({ mostrar, onImportado }: Props) {
                         type="button"
                         className="boton-icono boton-icono--borde"
                         onClick={descargarPlantilla}
+                        disabled={descargando}
                         title="Descargar plantilla en blanco"
                         aria-label="Descargar plantilla en blanco"
                     >

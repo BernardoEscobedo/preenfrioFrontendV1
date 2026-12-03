@@ -15,6 +15,7 @@ import type { LucideIcon } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { ROLES } from "../config/permissions";
 import { useDashboard, useReloj } from "../hooks/useDashboard";
+import { useDisponibilidadApi } from "../hooks/useDisponibilidadApi";
 import EncabezadoPagina from "../components/layout/EncabezadoPagina";
 import KpiCard from "../components/dashboard/KpiCard";
 import CamaraCard, { estadoCamara } from "../components/dashboard/CamaraCard";
@@ -265,6 +266,12 @@ export default function Dashboard() {
     const { usuario } = useAuth();
     const { datos, cargando, refrescando, actualizado, fallas, sinConexion, refrescar } = useDashboard();
     const ahora = useReloj();
+    const disponibilidad = useDisponibilidadApi();
+    const servidorCaido = disponibilidad === "no_disponible";
+    const enLinea = disponibilidad === "disponible" && !sinConexion;
+    const estadoRed = servidorCaido ? "Servidor no disponible"
+        : sinConexion ? "Datos sin actualizar"
+            : disponibilidad === "verificando" ? "Verificando conexión…" : "En línea";
 
     // El preenfrío elegido se recuerda: al volver al dashboard sigue en Nelly
     const [sitio, setSitio] = useState<string>(() => localStorage.getItem(CLAVE_SITIO) ?? TODOS);
@@ -301,9 +308,9 @@ export default function Dashboard() {
                 titulo={`${saludo(ahora)}, ${capitalizar(nombre.toLowerCase())}`}
                 subtitulo={`${fechaLarga(ahora)} · ${horaCorta(ahora)}`}
             >
-                <span className={`estado-red ${sinConexion ? "estado-red--caida" : ""}`}>
-                    {sinConexion ? <WifiOff size={16} /> : <Wifi size={16} />}
-                    {sinConexion ? "Sin conexión" : "En línea"}
+                <span className={`estado-red ${enLinea ? "" : "estado-red--caida"}`} role="status">
+                    {enLinea ? <Wifi size={16} /> : disponibilidad === "verificando" && !sinConexion ? <RefreshCw size={16} /> : <WifiOff size={16} />}
+                    {estadoRed}
                 </span>
 
                 <button
@@ -334,14 +341,14 @@ export default function Dashboard() {
                 )}
             </EncabezadoPagina>
 
-            {sinConexion && (
-                <div className="alerta alerta--error">
-                    No hay conexión con el servidor.{" "}
-                    {datos ? "Estás viendo los últimos datos que se cargaron." : "Revisa la red."}
+            {(sinConexion || servidorCaido) && (
+                <div className="alerta alerta--error" role="status">
+                    {servidorCaido ? "El servidor o la base de datos no están disponibles." : "No se pudieron actualizar los datos del tablero."}{" "}
+                    {datos ? "Estás viendo información anterior; no la tomes como inventario actualizado." : "Comprueba la conexión e intenta nuevamente."}
                 </div>
             )}
 
-            {!sinConexion && fallas.length > 0 && (
+            {!sinConexion && !servidorCaido && fallas.length > 0 && (
                 <div className="alerta alerta--aviso">
                     No se pudo cargar: {fallas.join(", ")}. El resto del tablero está al día.
                 </div>
