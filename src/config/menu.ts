@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { FEATURES } from "./features";
 import {
     ArrowLeftRight,
     Database,
@@ -26,7 +27,8 @@ import {
 // La ruta debe ser IDÉNTICA a la llave de MODULOS en App.tsx; si no, la
 // pantalla sale "en construcción".
 //
-// Ocultar la opción es solo comodidad; quien protege de verdad es el backend.
+// Las opciones de Costos Logísticos solo se incluyen si el módulo está activo.
+// La seguridad de las operaciones sigue siendo responsabilidad del backend.
 // ============================================================================
 
 export interface SubItemMenu {
@@ -49,7 +51,12 @@ export const MENU: ItemMenu[] = [
     { etiqueta: "Procesos en cámara", ruta: "/cola", icono: ListOrdered, permiso: "cola.ver" },
     { etiqueta: "Movimientos", ruta: "/movimientos", icono: ArrowLeftRight, permiso: "movimientos.ver" },
     { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, permiso: "despachos.ver" },
-    { etiqueta: "Costos de transporte", ruta: "/costos-transporte", icono: Receipt, permiso: "costos.ver" },
+
+    // Costos Logísticos: menú disponible solo cuando el módulo está habilitado.
+    ...(FEATURES.COSTOS_LOGISTICOS ? [
+        { etiqueta: "Costos de transporte", ruta: "/costos-transporte", icono: Receipt, permiso: "costos.ver" }
+    ] : []),
+
     { etiqueta: "Mantenimientos", ruta: "/mantenimientos", icono: Wrench, permiso: "mantenimientos.ver" },
     {
         etiqueta: "Catálogos",
@@ -68,8 +75,12 @@ export const MENU: ItemMenu[] = [
             { etiqueta: "Cajas refrigeradas", ruta: "/catalogos/cajas-refrigeradas", permiso: "cat_cajas.ver" },
             { etiqueta: "Cámaras", ruta: "/catalogos/camaras", permiso: "cat_camaras.ver" },
             { etiqueta: "Empleados", ruta: "/catalogos/empleados", permiso: "cat_empleados.ver" },
-            { etiqueta: "Rutas y tarifas", ruta: "/catalogos/tarifas", permiso: "cat_tarifas.ver" },
-            { etiqueta: "Motivos de desviación", ruta: "/catalogos/motivos-desviacion", permiso: "cat_motivos.ver" }
+
+            // Catálogos exclusivos de Costos Logísticos.
+            ...(FEATURES.COSTOS_LOGISTICOS ? [
+                { etiqueta: "Rutas y tarifas", ruta: "/catalogos/tarifas", permiso: "cat_tarifas.ver" },
+                { etiqueta: "Motivos de desviación", ruta: "/catalogos/motivos-desviacion", permiso: "cat_motivos.ver" }
+            ] : [])
         ]
     },
     { etiqueta: "Usuarios", ruta: "/usuarios", icono: Users, permiso: null },

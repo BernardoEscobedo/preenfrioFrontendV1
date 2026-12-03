@@ -29,6 +29,7 @@ import Movimientos from "./pages/Movimientos";
 import BloquesPulpeos from "./pages/BloquesPulpeos";
 import Mantenimientos from "./pages/Mantenimientos";
 import CostosTransporte from "./pages/CostosTransporte";
+import { FEATURES } from "./config/features";
 
 // ============================================================================
 // RUTAS (permisos por usuario)
@@ -53,19 +54,24 @@ const MODULOS: Record<string, ReactElement> = {
     "/catalogos/cajas-refrigeradas": <CajasRefrigeradas />,
     "/catalogos/empleados": <Empleados />,
     "/catalogos/camaras": <Camaras />,
-    "/catalogos/tarifas": <Tarifas />,
-    "/catalogos/motivos-desviacion": <MotivosDesviacion />,
     "/recepciones": <Recepciones />,
     "/cola": <ColaCamara />,
     "/pulpeos": <BloquesPulpeos />,
     "/movimientos": <Movimientos />,
     "/produccion": <Produccion />,
     "/despachos": <Despachos />,
-    "/costos-transporte": <CostosTransporte />,
     "/mantenimientos": <Mantenimientos />,
-    "/usuarios": <Usuarios />
+    "/usuarios": <Usuarios />,
+
+    // Registrar las pantallas de Costos Logísticos solo si están habilitadas.
+    ...(FEATURES.COSTOS_LOGISTICOS ? {
+        "/costos-transporte": <CostosTransporte />,
+        "/catalogos/tarifas": <Tarifas />,
+        "/catalogos/motivos-desviacion": <MotivosDesviacion />
+    } : {})
 };
 
+// RUTAS_MENU ya excluye los módulos deshabilitados en config/menu.ts.
 const RUTAS = RUTAS_MENU.filter((r) => r.ruta !== "/");
 
 export default function App() {
