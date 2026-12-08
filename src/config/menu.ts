@@ -47,8 +47,8 @@ export const MENU: ItemMenu[] = [
     { etiqueta: "Inicio", ruta: "/", icono: Home, permiso: "inicio.ver" },
     { etiqueta: "Producción", ruta: "/produccion", icono: Factory, permiso: "produccion.ver" },
     { etiqueta: "Recepciones", ruta: "/recepciones", icono: Truck, permiso: "recepciones.ver" },
-    { etiqueta: "Bloques y pulpeos", ruta: "/pulpeos", icono: Thermometer, permiso: "pulpeos.ver" },
     { etiqueta: "Procesos en cámara", ruta: "/cola", icono: ListOrdered, permiso: "cola.ver" },
+    { etiqueta: "Bloques y pulpeos", ruta: "/pulpeos", icono: Thermometer, permiso: "pulpeos.ver" },
     { etiqueta: "Movimientos", ruta: "/movimientos", icono: ArrowLeftRight, permiso: "movimientos.ver" },
     { etiqueta: "Despachos", ruta: "/despachos", icono: PackageCheck, permiso: "despachos.ver" },
 

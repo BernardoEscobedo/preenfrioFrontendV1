@@ -63,7 +63,7 @@ export default function Login() {
                         <br />
                         de Preenfrío
                     </h1>
-                    <p>Recepción, cámaras, cola y despachos en tiempo real.</p>
+                    <p>Recepción, ocupación y despachos en tiempo real.</p>
                 </div>
             </aside>
 
