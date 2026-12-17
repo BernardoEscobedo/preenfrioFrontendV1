@@ -11,7 +11,6 @@ import { fechaCorta, normalizar } from "../../utils/formato";
 import { UNIDADES } from "../../types/tarifa";
 import type { CatalogosTarifas, RutaSinTarifa, Tarifa, TipoUnidad } from "../../types/tarifa";
 import "../../styles/crud.css";
-
 // ============================================================================
 // CATÁLOGO · RUTAS Y TARIFAS
 // ============================================================================
@@ -29,10 +28,11 @@ import "../../styles/crud.css";
 // Sugerencias: rutas (zona → CEDIS) con producción reciente y SIN ninguna
 // tarifa vigente. Si la ruta ya tiene sencillo y le falta full, no aparece.
 //
-// Admin y gerente editan todas las zonas; coordinadores de transporte solo
-// la suya; el analista solo consulta (lo decide el backend).
+// PERMISOS POR USUARIO (los manda el backend en /catalogos):
+//   puede_editar  cat_tarifas.editar   Nueva, Nuevo monto, Corregir
+//   puede_baja    cat_tarifas.baja     Terminar, Borrar
+// Cada quien trabaja las zonas que tiene asignadas.
 // ============================================================================
-
 interface RutaAgrupada {
     clave: string;
     id_zona: number;
@@ -46,9 +46,7 @@ interface RutaAgrupada {
     programada: Tarifa | null;
     historial: Tarifa[];
 }
-
 type Modo = { tipo: "nueva" } | { tipo: "corregir"; tarifa: Tarifa };
-
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 const pesos = (v: number | string) => num(v).toLocaleString("es-MX", { style: "currency", currency: "MXN" });
 const hoy = () => {
@@ -59,7 +57,6 @@ const vigencia = (t: Tarifa) => `${fechaCorta(t.vigente_desde)} → ${t.vigente_
 const unidad = (u: number) => UNIDADES[u as TipoUnidad] ?? "—";
 const CHIP: Record<Tarifa["situacion"], string> = { vigente: "chip--verde", programada: "chip--azul", vencida: "chip--gris" };
 const TEXTO: Record<Tarifa["situacion"], string> = { vigente: "Vigente", programada: "Programada", vencida: "Vencida" };
-
 // ----------------------------------------------------------------------------
 // Buscador de CEDIS (son muchos)
 // ----------------------------------------------------------------------------
@@ -69,9 +66,7 @@ interface OpcionCedis {
     cliente: string;
     cedis: string;
 }
-
 const MAX_OPCIONES = 50;
-
 function BuscadorCedis({
     opciones,
     valor,
@@ -91,9 +86,7 @@ function BuscadorCedis({
     const [activo, setActivo] = useState(0);
     const raiz = useRef<HTMLDivElement>(null);
     const lista = useRef<HTMLUListElement>(null);
-
     useEffect(() => setTexto(nombre), [nombre]);
-
     useEffect(() => {
         const fuera = (e: MouseEvent) => {
             if (raiz.current && !raiz.current.contains(e.target as Node)) {
@@ -104,24 +97,20 @@ function BuscadorCedis({
         document.addEventListener("mousedown", fuera);
         return () => document.removeEventListener("mousedown", fuera);
     }, [nombre]);
-
     const coincidencias = useMemo(() => {
         const t = normalizar(texto.trim());
         if (!t || texto === nombre) return opciones;
         return opciones.filter((o) => normalizar(`${o.acronimo} ${o.cliente} ${o.cedis}`).includes(t));
     }, [opciones, texto, nombre]);
     const visibles = coincidencias.slice(0, MAX_OPCIONES);
-
     useEffect(() => {
         (lista.current?.children[activo] as HTMLElement | undefined)?.scrollIntoView({ block: "nearest" });
     }, [activo]);
-
     const elegir = (o: OpcionCedis) => {
         onCambiar(String(o.id_cc));
         setTexto(etiqueta(o));
         setAbierto(false);
     };
-
     const teclas = (e: KeyboardEvent<HTMLInputElement>) => {
         if (e.key === "ArrowDown") {
             e.preventDefault();
@@ -138,7 +127,6 @@ function BuscadorCedis({
             setTexto(nombre);
         }
     };
-
     return (
         <div ref={raiz} style={{ position: "relative" }}>
             <Search
@@ -224,7 +212,6 @@ function BuscadorCedis({
         </div>
     );
 }
-
 // ----------------------------------------------------------------------------
 // Página
 // ----------------------------------------------------------------------------
@@ -238,7 +225,6 @@ export default function Tarifas() {
     const [zona, setZona] = useState(0);
     const [buscar, setBuscar] = useState("");
     const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
-
     // Formulario
     const [modo, setModo] = useState<Modo | null>(null);
     const [fZona, setFZona] = useState("");
@@ -249,12 +235,10 @@ export default function Tarifas() {
     const [fHasta, setFHasta] = useState("");
     const [fObs, setFObs] = useState("");
     const [guardando, setGuardando] = useState(false);
-
     // Confirmaciones
     const [borrando, setBorrando] = useState<Tarifa | null>(null);
     const [terminando, setTerminando] = useState<Tarifa | null>(null);
     const [fechaFin, setFechaFin] = useState(hoy());
-
     const cargar = useCallback(async () => {
         setCargando(true);
         setError("");
@@ -274,14 +258,14 @@ export default function Tarifas() {
             setCargando(false);
         }
     }, [zona]);
-
     useEffect(() => {
         cargar();
     }, [cargar]);
-
     const zonaFija = catalogos?.zona_fija ?? null;
+    // Nueva, Nuevo monto y Corregir (cat_tarifas.editar)
     const puedeEditar = Boolean(catalogos?.puede_editar);
-
+    // Terminar y Borrar (cat_tarifas.baja)
+    const puedeBaja = Boolean((catalogos as (CatalogosTarifas & { puede_baja?: boolean }) | null)?.puede_baja);
     // ---- Agrupar por ruta + unidad ----
     const rutas: RutaAgrupada[] = useMemo(() => {
         const mapa = new Map<string, RutaAgrupada>();
@@ -312,7 +296,6 @@ export default function Tarifas() {
         }
         return [...mapa.values()];
     }, [tarifas]);
-
     const visibles = useMemo(() => {
         const t = normalizar(buscar.trim());
         if (!t) return rutas;
@@ -320,13 +303,11 @@ export default function Tarifas() {
             normalizar(`${r.zona} ${r.acronimo_cc} ${r.cliente} ${r.cedis} ${unidad(r.tipo_unidad)}`).includes(t)
         );
     }, [rutas, buscar]);
-
     const conteo = {
         vigentes: rutas.filter((r) => r.vigente).length,
         programadas: rutas.filter((r) => r.programada).length,
         sinTarifa: sinTarifa.length
     };
-
     const alternarRuta = (clave: string) =>
         setAbiertas((s) => {
             const n = new Set(s);
@@ -334,7 +315,6 @@ export default function Tarifas() {
             else n.add(clave);
             return n;
         });
-
     // ---- Formulario ----
     const abrirNueva = (id_zona?: number, id_cc?: number, tipo_unidad?: number) => {
         setModo({ tipo: "nueva" });
@@ -347,7 +327,6 @@ export default function Tarifas() {
         setFObs("");
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
-
     const abrirCorregir = (t: Tarifa) => {
         setModo({ tipo: "corregir", tarifa: t });
         setFZona(String(t.id_zona));
@@ -359,17 +338,14 @@ export default function Tarifas() {
         setFObs(t.observaciones ?? "");
         window.scrollTo({ top: 0, behavior: "smooth" });
     };
-
     const corrigiendo = modo?.tipo === "corregir" ? modo.tarifa : null;
     const bloqueada = Boolean(corrigiendo && corrigiendo.usos > 0);
     const rutaForm =
         rutas.find((r) => r.id_zona === Number(fZona) && r.id_cc === Number(fCc) && r.tipo_unidad === Number(fUnidad)) ?? null;
     const ultimaRuta = rutaForm?.historial[0] ?? null;
-
     const montoOk = fMonto.trim() !== "" && Number(fMonto) > 0;
     const fechasOk = Boolean(fDesde) && (!fHasta || fHasta >= fDesde);
     const listo = Boolean(fZona) && Boolean(fCc) && Boolean(fUnidad) && montoOk && fechasOk && !guardando;
-
     const guardar = async () => {
         if (!listo || !modo) return;
         setGuardando(true);
@@ -399,7 +375,6 @@ export default function Tarifas() {
             setGuardando(false);
         }
     };
-
     const confirmarBorrado = async () => {
         if (!borrando) return;
         try {
@@ -412,7 +387,6 @@ export default function Tarifas() {
             setBorrando(null);
         }
     };
-
     const confirmarTerminar = async () => {
         if (!terminando) return;
         try {
@@ -425,14 +399,16 @@ export default function Tarifas() {
             setTerminando(null);
         }
     };
-
+    // Corregir con puede_editar; Terminar y Borrar con puede_baja
     const acciones = (t: Tarifa) =>
-        puedeEditar && (
+        (puedeEditar || puedeBaja) && (
             <>
-                <button type="button" className="boton-icono" onClick={() => abrirCorregir(t)} title="Corregir" aria-label="Corregir tarifa">
-                    <Pencil size={18} />
-                </button>
-                {!t.vigente_hasta && (
+                {puedeEditar && (
+                    <button type="button" className="boton-icono" onClick={() => abrirCorregir(t)} title="Corregir" aria-label="Corregir tarifa">
+                        <Pencil size={18} />
+                    </button>
+                )}
+                {puedeBaja && !t.vigente_hasta && (
                     <button
                         type="button"
                         className="boton-icono"
@@ -446,7 +422,7 @@ export default function Tarifas() {
                         <CalendarX size={18} />
                     </button>
                 )}
-                {t.usos === 0 && (
+                {puedeBaja && t.usos === 0 && (
                     <button
                         type="button"
                         className="boton-icono boton-icono--peligro"
@@ -459,7 +435,6 @@ export default function Tarifas() {
                 )}
             </>
         );
-
     return (
         <div className="crud">
             <EncabezadoPagina titulo="Rutas y tarifas" subtitulo="Tarifa del viaje por zona de origen, CEDIS destino y tipo de unidad">
@@ -470,7 +445,6 @@ export default function Tarifas() {
                     </button>
                 )}
             </EncabezadoPagina>
-
             {/* Resumen */}
             <section className="crud__resumen">
                 <div className="mini-kpi">
@@ -495,7 +469,6 @@ export default function Tarifas() {
                     </div>
                 </div>
             </section>
-
             {/* Alta / corrección */}
             {modo && catalogos && (
                 <section className="panel">
@@ -505,7 +478,6 @@ export default function Tarifas() {
                             <X size={18} />
                         </button>
                     </div>
-
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginTop: 12 }}>
                         <label className="campo">
                             <span>
@@ -525,14 +497,12 @@ export default function Tarifas() {
                                 ))}
                             </select>
                         </label>
-
                         <div className="campo" style={{ gridColumn: "span 2" }}>
                             <span>
                                 CEDIS destino <em className="campo__requerido">*</em>
                             </span>
                             <BuscadorCedis opciones={catalogos.cedis} valor={fCc} onCambiar={setFCc} deshabilitado={Boolean(corrigiendo)} />
                         </div>
-
                         <label className="campo">
                             <span>
                                 Tipo de unidad <em className="campo__requerido">*</em>
@@ -543,7 +513,6 @@ export default function Tarifas() {
                                 <option value="2">{UNIDADES[2]}</option>
                             </select>
                         </label>
-
                         <label className="campo">
                             <span>
                                 Monto del viaje <em className="campo__requerido">*</em>
@@ -559,25 +528,21 @@ export default function Tarifas() {
                                 placeholder="0.00"
                             />
                         </label>
-
                         <label className="campo">
                             <span>
                                 Vigente desde <em className="campo__requerido">*</em>
                             </span>
                             <input type="date" value={fDesde} onChange={(e) => setFDesde(e.target.value)} disabled={bloqueada} />
                         </label>
-
                         <label className="campo">
                             <span>Vigente hasta</span>
                             <input type="date" value={fHasta} min={fDesde} onChange={(e) => setFHasta(e.target.value)} />
                         </label>
-
                         <label className="campo" style={{ gridColumn: "1 / -1" }}>
                             <span>Observaciones</span>
                             <input type="text" maxLength={250} value={fObs} onChange={(e) => setFObs(e.target.value)} placeholder="Opcional" />
                         </label>
                     </div>
-
                     {corrigiendo && (
                         <p className="importacion__nota" style={{ marginTop: 8 }}>
                             La zona, el CEDIS y el tipo de unidad no se corrigen. Si se capturó mal la unidad, bórrala (si ningún flete la usa) o
@@ -607,7 +572,6 @@ export default function Tarifas() {
                             La fecha fin no puede ser antes del inicio.
                         </p>
                     )}
-
                     <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
                         <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={guardar}>
                             {guardando ? "Guardando…" : corrigiendo ? "Guardar corrección" : "Guardar tarifa"}
@@ -615,7 +579,6 @@ export default function Tarifas() {
                     </div>
                 </section>
             )}
-
             <section className="panel">
                 {/* Barra de herramientas */}
                 <div className="crud__barra">
@@ -655,7 +618,6 @@ export default function Tarifas() {
                         <RefreshCw size={18} className={cargando ? "girando" : ""} />
                     </button>
                 </div>
-
                 {/* Rutas sin tarifa */}
                 {sinTarifa.length > 0 && (
                     <div style={{ margin: "4px 0 12px" }}>
@@ -687,7 +649,6 @@ export default function Tarifas() {
                         </div>
                     </div>
                 )}
-
                 {error && (
                     <div className="alerta alerta--error">
                         {error}{" "}
@@ -696,7 +657,6 @@ export default function Tarifas() {
                         </button>
                     </div>
                 )}
-
                 {/* Tabla */}
                 {cargando && rutas.length === 0 ? (
                     <div className="crud__vacio">
@@ -754,14 +714,12 @@ export default function Tarifas() {
                         </table>
                     </div>
                 )}
-
                 {!cargando && visibles.length > 0 && (
                     <p className="crud__pie">
                         Mostrando {visibles.length} de {rutas.length} ruta(s)
                     </p>
                 )}
             </section>
-
             {borrando && (
                 <ModalConfirmar
                     titulo="Borrar tarifa"
@@ -777,7 +735,6 @@ export default function Tarifas() {
                     onCerrar={() => setBorrando(null)}
                 />
             )}
-
             {terminando && (
                 <ModalConfirmar
                     titulo="Terminar vigencia"
@@ -799,12 +756,10 @@ export default function Tarifas() {
                     onCerrar={() => setTerminando(null)}
                 />
             )}
-
             <Avisos avisos={avisos} onCerrar={quitar} />
         </div>
     );
 }
-
 // ----------------------------------------------------------------------------
 // Fila de una ruta + unidad, con su historial desplegable
 // ----------------------------------------------------------------------------

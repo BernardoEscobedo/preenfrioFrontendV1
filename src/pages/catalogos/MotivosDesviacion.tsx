@@ -23,7 +23,6 @@ import * as motivosService from "../../services/motivos.service";
 import { normalizar } from "../../utils/formato";
 import type { Motivo } from "../../types/motivo";
 import "../../styles/crud.css";
-
 // ============================================================================
 // CATÁLOGO · MOTIVOS DE DESVIACIÓN
 // ============================================================================
@@ -46,22 +45,18 @@ import "../../styles/crud.css";
 // · Nivel 3 · Sin enlazar" cambian la vista. Por nivel se ve una lista
 // plana con la columna "Depende de".
 //
-// Admin y gerente editan; coordinadores y analista solo consultan.
+// PERMISOS POR USUARIO (los manda el backend en el listado):
+//   puede_editar  cat_motivos.editar   Nuevo, Editar, Enlazar, Nuevo nivel 2/3
+//   puede_baja    cat_motivos.baja     Baja/Reactivar, Borrar
 // ============================================================================
-
 type Filtro = "activos" | "bajas" | "todos";
 // Vista: árbol completo, solo un nivel (lista plana) o solo los sin enlazar
 type Vista = "arbol" | "n2" | "n3" | "sueltos";
-
 type Formulario = { tipo: "nuevo"; nivel: 2 | 3 } | { tipo: "editar"; motivo: Motivo };
-
 type Confirmacion = { tipo: "estado" | "borrar"; motivo: Motivo };
-
 const NIVEL_TEXTO: Record<number, string> = { 1: "Nivel 1", 2: "Nivel 2", 3: "Nivel 3" };
-
 // Casilla de tamaño normal (evita que herede anchos/altos de los inputs)
 const CASILLA = { width: 16, height: 16, minWidth: 16, margin: 0, padding: 0, flex: "0 0 auto", cursor: "pointer" } as const;
-
 function OpcionCasilla({
     marcada,
     onCambiar,
@@ -88,34 +83,32 @@ function OpcionCasilla({
         </label>
     );
 }
-
 export default function MotivosDesviacion() {
     const { avisos, mostrar, quitar } = useAvisos();
     const [motivos, setMotivos] = useState<Motivo[]>([]);
+    // Nuevo, Editar y Enlazar (cat_motivos.editar)
     const [puedeEditar, setPuedeEditar] = useState(false);
+    // Baja/Reactivar y Borrar (cat_motivos.baja)
+    const [puedeBaja, setPuedeBaja] = useState(false);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
     const [buscar, setBuscar] = useState("");
     const [filtro, setFiltro] = useState<Filtro>("activos");
     const [vista, setVista] = useState<Vista>("arbol");
     const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
-
     // Alta / edición
     const [form, setForm] = useState<Formulario | null>(null);
     const [fNivel, setFNivel] = useState<2 | 3>(2);
     const [fNombre, setFNombre] = useState("");
     const [fPadres, setFPadres] = useState<Set<number>>(new Set());
     const [fBuscarPadre, setFBuscarPadre] = useState("");
-
     // Enlazar existentes
     const [enlazando, setEnlazando] = useState<Motivo | null>(null);
     const [eSel, setESel] = useState<Set<number>>(new Set());
     const [eBuscar, setEBuscar] = useState("");
     const [eSoloSueltos, setESoloSueltos] = useState(false);
-
     const [guardando, setGuardando] = useState(false);
     const [confirmando, setConfirmando] = useState<Confirmacion | null>(null);
-
     const cargar = useCallback(async () => {
         setCargando(true);
         setError("");
@@ -123,17 +116,16 @@ export default function MotivosDesviacion() {
             const r = await motivosService.getMotivos();
             setMotivos(r.motivos.map((m) => ({ ...m, padres: (m.padres ?? []).map(Number) })));
             setPuedeEditar(r.puede_editar);
+            setPuedeBaja(Boolean((r as typeof r & { puede_baja?: boolean }).puede_baja));
         } catch (e) {
             setError(mensajeError(e));
         } finally {
             setCargando(false);
         }
     }, []);
-
     useEffect(() => {
         cargar();
     }, [cargar]);
-
     // ---- Índices ----
     const porId = useMemo(() => new Map(motivos.map((m) => [m.id_motivo, m])), [motivos]);
     const hijosDe = useCallback(
@@ -145,22 +137,18 @@ export default function MotivosDesviacion() {
         () => motivos.filter((m) => m.nivel > 1 && !m.padres.some((p) => porId.get(p)?.nivel === m.nivel - 1)),
         [motivos, porId]
     );
-
     // ---- Filtros ----
     const texto = normalizar(buscar.trim());
     const pasaEstado = (m: Motivo) => filtro === "todos" || (filtro === "activos" ? m.estado === 1 : m.estado === 0);
     const pasaTexto = (m: Motivo) => !texto || normalizar(m.nombre).includes(texto);
     const visible = (m: Motivo): boolean => (pasaEstado(m) && pasaTexto(m)) || (m.nivel < 3 && hijosDe(m.id_motivo).some(visible));
     const forzarAbierto = Boolean(texto) || filtro === "bajas";
-
     const conteo = {
         n2: motivos.filter((m) => m.nivel === 2 && m.estado === 1).length,
         n3: motivos.filter((m) => m.nivel === 3 && m.estado === 1).length,
         sueltos: huerfanos.filter((m) => m.estado === 1).length
     };
-
     const cambiarVista = (v: Vista) => setVista((actual) => (actual === v && v !== "arbol" ? "arbol" : v));
-
     // Lista plana para la vista por nivel / sin enlazar
     const planos = useMemo(() => {
         if (vista === "arbol") return [];
@@ -169,7 +157,6 @@ export default function MotivosDesviacion() {
         return base.filter((m) => pasaEstado(m) && pasaTexto(m)).sort((a, b) => a.nombre.localeCompare(b.nombre));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [vista, motivos, huerfanos, filtro, texto]);
-
     const alternar = (clave: string) =>
         setAbiertos((s) => {
             const n = new Set(s);
@@ -177,9 +164,7 @@ export default function MotivosDesviacion() {
             else n.add(clave);
             return n;
         });
-
     const subir = () => window.scrollTo({ top: 0, behavior: "smooth" });
-
     // ---- Alta / edición ----
     const abrirNuevo = (nivel: 2 | 3, padre?: number) => {
         setEnlazando(null);
@@ -190,7 +175,6 @@ export default function MotivosDesviacion() {
         setFBuscarPadre("");
         subir();
     };
-
     const abrirEditar = (m: Motivo) => {
         setEnlazando(null);
         setForm({ tipo: "editar", motivo: m });
@@ -200,11 +184,9 @@ export default function MotivosDesviacion() {
         setFBuscarPadre("");
         subir();
     };
-
     const editando = form?.tipo === "editar" ? form.motivo : null;
     const esNivel1 = editando?.nivel === 1;
     const nivelForm = editando ? editando.nivel : fNivel;
-
     const opcionesPadre = useMemo(() => {
         if (esNivel1) return [];
         const t = normalizar(fBuscarPadre.trim());
@@ -213,7 +195,6 @@ export default function MotivosDesviacion() {
             .filter((m) => !t || normalizar(m.nombre).includes(t) || fPadres.has(m.id_motivo))
             .sort((a, b) => a.nombre.localeCompare(b.nombre));
     }, [motivos, nivelForm, fBuscarPadre, fPadres, esNivel1]);
-
     const alternarPadre = (id: number) =>
         setFPadres((s) => {
             const n = new Set(s);
@@ -221,10 +202,8 @@ export default function MotivosDesviacion() {
             else n.add(id);
             return n;
         });
-
     const nombreLimpio = fNombre.trim().replace(/\s+/g, " ");
     const listo = nombreLimpio.length >= 2 && nombreLimpio.length <= 100 && (esNivel1 || fPadres.size > 0) && !guardando;
-
     const guardar = async () => {
         if (!listo || !form) return;
         setGuardando(true);
@@ -244,7 +223,6 @@ export default function MotivosDesviacion() {
             setGuardando(false);
         }
     };
-
     // ---- Enlazar existentes ----
     const abrirEnlazar = (padre: Motivo) => {
         setForm(null);
@@ -254,12 +232,10 @@ export default function MotivosDesviacion() {
         setESoloSueltos(false);
         subir();
     };
-
     const enlazadosAntes = useMemo(
         () => (enlazando ? new Set(hijosDe(enlazando.id_motivo).map((h) => h.id_motivo)) : new Set<number>()),
         [enlazando, hijosDe]
     );
-
     const opcionesEnlace = useMemo(() => {
         if (!enlazando) return [];
         const t = normalizar(eBuscar.trim());
@@ -276,7 +252,6 @@ export default function MotivosDesviacion() {
         // eSel fuera de las dependencias a propósito: no reordenar mientras se palomea
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [enlazando, motivos, eBuscar, eSoloSueltos, enlazadosAntes, porId]);
-
     const alternarEnlace = (id: number) =>
         setESel((s) => {
             const n = new Set(s);
@@ -284,21 +259,18 @@ export default function MotivosDesviacion() {
             else n.add(id);
             return n;
         });
-
     const marcarVisibles = (marcar: boolean) =>
         setESel((s) => {
             const n = new Set(s);
             opcionesEnlace.forEach((o) => (marcar ? n.add(o.id_motivo) : n.delete(o.id_motivo)));
             return n;
         });
-
     const cambiosEnlace = enlazando
         ? {
               agregar: [...eSel].filter((id) => !enlazadosAntes.has(id)).length,
               quitar: [...enlazadosAntes].filter((id) => !eSel.has(id)).length
           }
         : { agregar: 0, quitar: 0 };
-
     const guardarEnlace = async () => {
         if (!enlazando || guardando) return;
         setGuardando(true);
@@ -314,7 +286,6 @@ export default function MotivosDesviacion() {
             setGuardando(false);
         }
     };
-
     // Padres (del nivel inmediato anterior) de un motivo, en texto
     const padresTexto = (m: Motivo, excluir?: number) =>
         m.padres
@@ -322,7 +293,6 @@ export default function MotivosDesviacion() {
             .map((p) => porId.get(p)?.nombre)
             .filter(Boolean)
             .join(" · ");
-
     // ---- Baja / borrado ----
     const confirmar = async () => {
         if (!confirmando) return;
@@ -341,12 +311,12 @@ export default function MotivosDesviacion() {
             setConfirmando(null);
         }
     };
-
     // ---- Acciones de una fila ----
+    // Enlazar, Nuevo nivel 3 y Editar con puede_editar; Baja/Reactivar y Borrar con puede_baja
     const acciones = (m: Motivo) =>
-        puedeEditar && (
+        (puedeEditar || puedeBaja) && (
             <>
-                {m.nivel === 2 && m.estado === 1 && (
+                {puedeEditar && m.nivel === 2 && m.estado === 1 && (
                     <>
                         <button
                             type="button"
@@ -368,19 +338,23 @@ export default function MotivosDesviacion() {
                         </button>
                     </>
                 )}
-                <button type="button" className="boton-icono" onClick={() => abrirEditar(m)} title="Editar" aria-label={`Editar ${m.nombre}`}>
-                    <Pencil size={18} />
-                </button>
-                <button
-                    type="button"
-                    className="boton-icono"
-                    onClick={() => setConfirmando({ tipo: "estado", motivo: m })}
-                    title={m.estado === 1 ? "Dar de baja" : "Reactivar"}
-                    aria-label={m.estado === 1 ? `Dar de baja ${m.nombre}` : `Reactivar ${m.nombre}`}
-                >
-                    <Power size={18} />
-                </button>
-                {m.usos === 0 && m.hijos === 0 && (
+                {puedeEditar && (
+                    <button type="button" className="boton-icono" onClick={() => abrirEditar(m)} title="Editar" aria-label={`Editar ${m.nombre}`}>
+                        <Pencil size={18} />
+                    </button>
+                )}
+                {puedeBaja && (
+                    <button
+                        type="button"
+                        className="boton-icono"
+                        onClick={() => setConfirmando({ tipo: "estado", motivo: m })}
+                        title={m.estado === 1 ? "Dar de baja" : "Reactivar"}
+                        aria-label={m.estado === 1 ? `Dar de baja ${m.nombre}` : `Reactivar ${m.nombre}`}
+                    >
+                        <Power size={18} />
+                    </button>
+                )}
+                {puedeBaja && m.usos === 0 && m.hijos === 0 && (
                     <button
                         type="button"
                         className="boton-icono boton-icono--peligro"
@@ -393,7 +367,6 @@ export default function MotivosDesviacion() {
                 )}
             </>
         );
-
     const filaMotivo = (m: Motivo, clave: string, sangria: number, expandible: boolean, abierto: boolean, conPadres = false) => (
         <tr key={clave} className={m.estado === 0 ? "fila--baja" : ""}>
             <td data-etiqueta="Motivo">
@@ -430,7 +403,6 @@ export default function MotivosDesviacion() {
             <td className="acciones">{acciones(m)}</td>
         </tr>
     );
-
     // Filas de un nivel 1: sus nivel 2 y, desplegados, sus nivel 3
     const filasDe = (n1: Motivo) =>
         hijosDe(n1.id_motivo)
@@ -444,7 +416,6 @@ export default function MotivosDesviacion() {
                     ...(abierto ? n3.map((x) => filaMotivo(x, `${clave}-${x.id_motivo}`, 36, false, false)) : [])
                 ];
             });
-
     const tabla = (filas: ReactElement[], conPadres = false) => (
         <div className="tabla-contenedor">
             <table className="tabla tabla--crud">
@@ -463,14 +434,12 @@ export default function MotivosDesviacion() {
             </table>
         </div>
     );
-
     const huerfanosVisibles = huerfanos.filter((m) => pasaEstado(m) && pasaTexto(m));
     const n1Visibles = nivel1.filter((n1) => (!texto && filtro !== "bajas" ? true : filasDe(n1).length > 0 || pasaTexto(n1)));
     const nada =
         !cargando &&
         !error &&
         (vista === "arbol" ? n1Visibles.length === 0 && huerfanosVisibles.length === 0 : planos.length === 0);
-
     return (
         <div className="crud">
             <EncabezadoPagina titulo="Motivos de desviación" subtitulo="Explicación por niveles de los fletes fuera de presupuesto o no planeados">
@@ -481,7 +450,6 @@ export default function MotivosDesviacion() {
                     </button>
                 )}
             </EncabezadoPagina>
-
             {/* Resumen (clic = filtrar por nivel) */}
             <section className="crud__resumen">
                 <button
@@ -524,7 +492,6 @@ export default function MotivosDesviacion() {
                     </div>
                 </button>
             </section>
-
             {/* Enlazar existentes */}
             {enlazando && (
                 <section className="panel">
@@ -540,7 +507,6 @@ export default function MotivosDesviacion() {
                             <X size={18} />
                         </button>
                     </div>
-
                     <div className="crud__barra" style={{ marginTop: 12 }}>
                         <label className="buscador">
                             <Search size={18} />
@@ -558,7 +524,6 @@ export default function MotivosDesviacion() {
                             <span>Solo sin enlazar</span>
                         </label>
                     </div>
-
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", margin: "4px 0 8px" }}>
                         <small style={{ opacity: 0.75 }}>
                             {eSel.size} seleccionado(s) · {opcionesEnlace.length} en la lista
@@ -570,7 +535,6 @@ export default function MotivosDesviacion() {
                             Desmarcar los de la lista
                         </button>
                     </div>
-
                     {opcionesEnlace.length === 0 ? (
                         <p className="importacion__nota">Nada coincide.</p>
                     ) : (
@@ -604,7 +568,6 @@ export default function MotivosDesviacion() {
                             })}
                         </div>
                     )}
-
                     <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginTop: 16 }}>
                         <small style={{ opacity: 0.75 }}>
                             {cambiosEnlace.agregar} por enlazar · {cambiosEnlace.quitar} por quitar
@@ -620,7 +583,6 @@ export default function MotivosDesviacion() {
                     </div>
                 </section>
             )}
-
             {/* Alta / edición */}
             {form && (
                 <section className="panel">
@@ -632,7 +594,6 @@ export default function MotivosDesviacion() {
                             <X size={18} />
                         </button>
                     </div>
-
                     <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, marginTop: 12 }}>
                         {!editando && (
                             <label className="campo">
@@ -666,7 +627,6 @@ export default function MotivosDesviacion() {
                             />
                         </label>
                     </div>
-
                     {esNivel1 ? (
                         <p className="importacion__nota" style={{ marginTop: 8 }}>
                             Este motivo lo usa el sistema (clave <strong>{editando?.clave}</strong>): solo cambia su nombre. Para ponerle motivos
@@ -713,13 +673,11 @@ export default function MotivosDesviacion() {
                             {fPadres.size === 0 && <small className="campo__mensaje">Elige al menos uno.</small>}
                         </fieldset>
                     )}
-
                     {editando && editando.usos > 0 && (
                         <p className="modal__advertencia" style={{ marginTop: 8 }}>
                             {editando.usos} flete(s) ya usan este motivo: verán el nombre nuevo.
                         </p>
                     )}
-
                     <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
                         <button type="button" className="boton boton--primario boton--auto" disabled={!listo} onClick={guardar}>
                             {guardando ? "Guardando…" : editando ? "Guardar cambios" : "Crear motivo"}
@@ -727,7 +685,6 @@ export default function MotivosDesviacion() {
                     </div>
                 </section>
             )}
-
             {/* Barra */}
             <section className="panel">
                 <div className="crud__barra">
@@ -787,7 +744,6 @@ export default function MotivosDesviacion() {
                         <RefreshCw size={18} className={cargando ? "girando" : ""} />
                     </button>
                 </div>
-
                 {error && (
                     <div className="alerta alerta--error">
                         {error}{" "}
@@ -796,14 +752,12 @@ export default function MotivosDesviacion() {
                         </button>
                     </div>
                 )}
-
                 {cargando && motivos.length === 0 && (
                     <div className="crud__vacio">
                         <div className="spinner" />
                         <p>Cargando motivos…</p>
                     </div>
                 )}
-
                 {nada && (
                     <div className="crud__vacio">
                         <ListTree size={40} />
@@ -811,7 +765,6 @@ export default function MotivosDesviacion() {
                     </div>
                 )}
             </section>
-
             {/* Vista por nivel / sin enlazar: lista plana */}
             {vista !== "arbol" && planos.length > 0 && (
                 <section className="panel">
@@ -829,7 +782,6 @@ export default function MotivosDesviacion() {
                     )}
                 </section>
             )}
-
             {/* Árbol: un panel por cada nivel 1 */}
             {vista === "arbol" && n1Visibles.map((n1) => {
                 const filas = filasDe(n1);
@@ -876,7 +828,6 @@ export default function MotivosDesviacion() {
                     </section>
                 );
             })}
-
             {/* Motivos sin padre */}
             {vista === "arbol" && huerfanosVisibles.length > 0 && (
                 <section className="panel">
@@ -888,7 +839,6 @@ export default function MotivosDesviacion() {
                     {tabla(huerfanosVisibles.map((m) => filaMotivo(m, `h-${m.id_motivo}`, 0, false, false)))}
                 </section>
             )}
-
             {confirmando && (
                 <ModalConfirmar
                     titulo={
@@ -911,7 +861,6 @@ export default function MotivosDesviacion() {
                     onCerrar={() => setConfirmando(null)}
                 />
             )}
-
             <Avisos avisos={avisos} onCerrar={quitar} />
         </div>
     );
