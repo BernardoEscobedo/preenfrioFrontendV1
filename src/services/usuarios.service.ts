@@ -5,26 +5,26 @@ import type {
     RolCatalogo,
     UsuarioAltaForm,
     UsuarioCuenta,
-    UsuarioEdicionForm,
-    ZonaTrabajo
+    UsuarioEdicionForm
 } from "../types/usuario";
 
 // ============================================================================
 // USUARIOS · endpoints (todo el módulo es solo ADMIN)
 // ============================================================================
-//   GET    /usuarios/usuarios                       listado
-//   GET    /usuarios/roles                          catálogo de roles
-//   POST   /usuarios/registrarusuario               alta
-//   PUT    /usuarios/actualizarusuario/:id          edición (sin contraseña)
-//   PATCH  /usuarios/deshabilitar/:id               { motivo } obligatorio
-//   PATCH  /usuarios/habilitar/:id                  { motivo } opcional
-//   PATCH  /usuarios/resetpassword/:id              { password }
-//   DELETE /usuarios/eliminarusuario/:id            solo cuentas sin registros
-//   GET    /usuarios/zonatrabajo/:id                cámaras asignadas
-//   POST   /usuarios/zonatrabajo/:id                { camaras: [ids] }
+//   GET    /usuarios/usuarios                 listado
+//   GET    /usuarios/roles                    catálogo de puestos
+//   POST   /usuarios/registrarusuario         alta
+//   PUT    /usuarios/actualizarusuario/:id    edición (sin contraseña)
+//   PATCH  /usuarios/deshabilitar/:id         { motivo } obligatorio
+//   PATCH  /usuarios/habilitar/:id            { motivo } opcional
+//   PATCH  /usuarios/resetpassword/:id        { password }  (mín. 15, máx. 72 bytes)
+//   DELETE /usuarios/eliminarusuario/:id      solo cuentas sin registros
 //
-//   GET    /empleados/sinusuario                    empleados activos sin cuenta
-//   GET    /camaras/camaras                         catálogo de cámaras
+//   GET    /empleados/sinusuario              empleados activos sin cuenta
+//   GET    /camaras/camaras                   catálogo de cámaras
+//
+// Los accesos (administrador, zonas, cámaras, módulos y acciones) se
+// asignan en el modal de Permisos (permisos.service).
 // ============================================================================
 
 /**
@@ -96,15 +96,5 @@ export const restablecerPassword = async (id: number, password: string) => {
 
 export const eliminarUsuario = async (id: number) => {
     const { data } = await api.delete<RespuestaMensaje>(`/usuarios/eliminarusuario/${id}`);
-    return data;
-};
-
-export const getZonaTrabajo = async (id: number): Promise<ZonaTrabajo> => {
-    const { data } = await api.get<ZonaTrabajo>(`/usuarios/zonatrabajo/${id}`);
-    return data;
-};
-
-export const guardarZonaTrabajo = async (id: number, camaras: number[]) => {
-    const { data } = await api.post<RespuestaMensaje>(`/usuarios/zonatrabajo/${id}`, { camaras });
     return data;
 };

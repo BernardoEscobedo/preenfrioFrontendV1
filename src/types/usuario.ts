@@ -2,25 +2,33 @@
 // TIPOS · USUARIOS
 // ============================================================================
 // Reflejan lo que devuelve el backend (usuarios.model.js · SELECT_USUARIO).
-// ⚠️ COUNT llega de PostgreSQL como texto: camaras_asignadas se pasa por
-// Number() antes de comparar.
+//
+// v4 · ACCESOS POR USUARIO
+//   El rol es solo el PUESTO. Quién es administrador lo dice es_admin, y
+//   las zonas, cámaras, módulos y acciones se asignan en el modal de
+//   Permisos. Se retira la "zona de trabajo" (GET/POST /usuarios/zonatrabajo).
+//
+// ⚠️ Los conteos se pasan por Number() antes de comparar: el backend v4 los
+// manda como entero (::INT), pero versiones anteriores los mandaban como texto.
 // ============================================================================
 
 export interface UsuarioCuenta {
     id_usuario: number;
     usuario: string;
     id_role: number;
-    rol: string;
-    estado: number;                 // 1 habilitada · 0 deshabilitada
+    rol: string; // el puesto (no da permisos)
+    estado: number; // 1 habilitada · 0 deshabilitada
     estado_texto: string;
+    es_admin: boolean; // acceso a todo
     id_empleado: number;
     nombre_empleado: string;
     apellidos_empleado: string;
-    empleado_estado: number;        // 0 = el empleado está dado de baja
+    empleado_estado: number; // 0 = el empleado está dado de baja
     turno: string;
-    zona: string;
-    camaras_asignadas: number | string;
-    alcance_total: boolean;         // admin y coordinador ven todas las cámaras
+    zona: string; // zona del empleado: solo informativa, no decide qué ve
+    zonas_asignadas: number | string; // zonas activas asignadas en Permisos
+    camaras_asignadas: number | string; // cámaras activas asignadas en Permisos
+    alcance_total: boolean; // compatibilidad: igual a es_admin
 }
 
 export interface RolCatalogo {
@@ -41,27 +49,9 @@ export interface EmpleadoLibre {
 export interface CamaraCatalogo {
     id_camara: number;
     nombre_camara: string;
-    tipo_camara: number;            // 1 preenfrío · 2 conservación
+    tipo_camara: number; // 1 preenfrío · 2 conservación
     ubicacion: string;
     estado: number;
-}
-
-/** Una fila de GET /usuarios/zonatrabajo/:id */
-export interface AsignacionCamara {
-    id_usuario_camara: number;
-    id_camara: number;
-    nombre_camara: string;
-    tipo_camara: number;
-    ubicacion: string;
-    camara_estado: number;
-    fecha_asignacion: string;
-    fecha_fin: string | null;
-    vigente: boolean;
-}
-
-export interface ZonaTrabajo {
-    nota: string | null;
-    camaras: AsignacionCamara[];
 }
 
 export interface UsuarioAltaForm {

@@ -16,7 +16,6 @@ import {
 import EncabezadoPagina from "../components/layout/EncabezadoPagina";
 import UsuarioFormulario from "../components/usuarios/UsuarioFormulario";
 import ModalPassword from "../components/usuarios/ModalPassword";
-import ModalZonaTrabajo from "../components/usuarios/ModalZonaTrabajo";
 import ModalPermisos from "../components/usuarios/ModalPermisos";
 import ModalMotivo from "../components/ui/ModalMotivo";
 import ModalConfirmar from "../components/ui/ModalConfirmar";
@@ -29,54 +28,77 @@ import * as usuariosService from "../services/usuarios.service";
 import type { RolCatalogo, UsuarioCuenta } from "../types/usuario";
 import "../styles/crud.css";
 import "../styles/usuarios.css";
-
 // ============================================================================
 // USUARIOS · solo ADMIN
 // ============================================================================
-//   Alta, edición, zona de trabajo, contraseña     ✔
-//   Permisos (por usuario)                         zonas, cámaras, módulos y acciones
+//   Alta, edición (puesto), contraseña             ✔
+//   Permisos (por usuario)                         administrador, zonas,
+//                                                  cámaras, módulos y acciones
 //   Deshabilitar (motivo obligatorio)              queda en el historial
 //   Habilitar   (motivo opcional)                  queda en el historial
 //   Eliminar                                        solo cuentas sin registros
 //
-// PERMISOS POR USUARIO (fase 1): el botón del candado abre la asignación a
-// mano de zonas, cámaras, módulos y acciones. El administrador tiene acceso
-// a todo. Mientras no se termine la fase 2, lo que ve cada usuario todavía
-// sale de su rol.
+// v4 · ACCESOS POR USUARIO
+//   El rol es solo el PUESTO. Todo el acceso se asigna con el botón del
+//   candado (ModalPermisos). Se retira el modal de "Zona de trabajo": solo
+//   asignaba cámaras, sin zonas, y el usuario podía quedar sin ver nada.
+//
+// v4.1 · ACCESOS INCOMPLETOS (no admin)
+//   · Sin zonas                         no ve nada
+//   · Sin permisos                      no puede hacer nada
+//   · Permisos por cámara sin cámaras   le faltan cámaras
+//   Los módulos por cámara los define el backend (usuarios.model.js ·
+//   MODULOS_CON_CAMARA). Planear flete, inicio, costos y catálogos no
+//   necesitan cámaras: un coordinador con zona y esos permisos está bien.
 //
 // Protecciones que también aplica el backend:
 //   · No puedes deshabilitarte ni eliminarte a ti mismo.
 //   · No se puede quedar el sistema sin ningún administrador activo.
 //   · No se habilita la cuenta de un empleado dado de baja.
 // ============================================================================
-
 type FiltroEstado = "activas" | "deshabilitadas" | "todas";
-
+/** Campos de acceso que manda el backend v4.1 (GET /usuarios/usuarios). */
+type Cuenta = UsuarioCuenta & {
+    es_admin?: boolean;
+    zonas_asignadas?: number | string;
+    permisos_asignados?: number | string;
+    permisos_con_camara?: number | string;
+};
 type Modal =
-    | { tipo: "formulario"; cuenta: UsuarioCuenta | null }
-    | { tipo: "password"; cuenta: UsuarioCuenta }
-    | { tipo: "zona"; cuenta: UsuarioCuenta }
-    | { tipo: "permisos"; cuenta: UsuarioCuenta }
-    | { tipo: "deshabilitar"; cuenta: UsuarioCuenta }
-    | { tipo: "habilitar"; cuenta: UsuarioCuenta }
-    | { tipo: "eliminar"; cuenta: UsuarioCuenta }
+    | { tipo: "formulario"; cuenta: Cuenta | null }
+    | { tipo: "password"; cuenta: Cuenta }
+    | { tipo: "permisos"; cuenta: Cuenta }
+    | { tipo: "deshabilitar"; cuenta: Cuenta }
+    | { tipo: "habilitar"; cuenta: Cuenta }
+    | { tipo: "eliminar"; cuenta: Cuenta }
     | null;
-
 const normalizar = (t: string) =>
     t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-const iniciales = (u: UsuarioCuenta) =>
+const iniciales = (u: Cuenta) =>
     `${u.nombre_empleado.trim()[0] ?? ""}${u.apellidos_empleado.trim()[0] ?? ""}`.toUpperCase() ||
     u.usuario.slice(0, 2).toUpperCase();
-
-/** Cuenta activa cuyo rol solo ve sus cámaras y no tiene ninguna: no ve datos */
-const sinZona = (u: UsuarioCuenta) =>
-    Number(u.estado) === 1 && !u.alcance_total && Number(u.camaras_asignadas) === 0;
-
+const esAdminCuenta = (u: Cuenta) => u.es_admin === true;
+const accesos = (u: Cuenta) => ({
+    zonas: Number(u.zonas_asignadas ?? 0),
+    camaras: Number(u.camaras_asignadas ?? 0),
+    permisos: Number(u.permisos_asignados ?? 0),
+    conCamara: Number(u.permisos_con_camara ?? 0)
+});
+/** Qué le falta a una cuenta no admin (null = nada). */
+const faltante = (u: Cuenta): string | null => {
+    if (esAdminCuenta(u)) return null;
+    const a = accesos(u);
+    if (a.zonas === 0) return "Sin zonas";
+    if (a.permisos === 0) return "Sin permisos";
+    if (a.conCamara > 0 && a.camaras === 0) return "Sin cámaras";
+    return null;
+};
+/** Cuenta habilitada con accesos incompletos. */
+const sinAccesos = (u: Cuenta) => Number(u.estado) === 1 && faltante(u) !== null;
 export default function Usuarios() {
     const { usuario: sesion, refrescarPerfil } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-    const [cuentas, setCuentas] = useState<UsuarioCuenta[]>([]);
+    const [cuentas, setCuentas] = useState<Cuenta[]>([]);
     const [roles, setRoles] = useState<RolCatalogo[]>([]);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState("");
@@ -84,9 +106,7 @@ export default function Usuarios() {
     const [filtro, setFiltro] = useState<FiltroEstado>("activas");
     const [filtroRol, setFiltroRol] = useState(0);
     const [modal, setModal] = useState<Modal>(null);
-
     const cerrarModal = () => setModal(null);
-
     // ---- Carga ----
     const cargar = useCallback(async () => {
         setCargando(true);
@@ -96,7 +116,7 @@ export default function Usuarios() {
                 usuariosService.getUsuarios(),
                 usuariosService.getRoles()
             ]);
-            setCuentas(lista);
+            setCuentas(lista as Cuenta[]);
             setRoles(catalogo);
         } catch (err) {
             setError(mensajeError(err));
@@ -104,23 +124,20 @@ export default function Usuarios() {
             setCargando(false);
         }
     }, []);
-
     useEffect(() => {
         cargar();
     }, [cargar]);
-
     // ---- Derivados ----
     const conteo = useMemo(
         () => ({
             activas: cuentas.filter((u) => Number(u.estado) === 1).length,
             deshabilitadas: cuentas.filter((u) => Number(u.estado) === 0).length,
             todas: cuentas.length,
-            sinZona: cuentas.filter(sinZona).length,
-            admins: cuentas.filter((u) => Number(u.estado) === 1 && u.id_role === 1).length
+            sinAccesos: cuentas.filter(sinAccesos).length,
+            admins: cuentas.filter((u) => Number(u.estado) === 1 && esAdminCuenta(u)).length
         }),
         [cuentas]
     );
-
     const visibles = useMemo(() => {
         const texto = normalizar(busqueda.trim());
         return cuentas.filter((u) => {
@@ -133,11 +150,9 @@ export default function Usuarios() {
             ).includes(texto);
         });
     }, [cuentas, busqueda, filtro, filtroRol]);
-
-    const esUnoMismo = (u: UsuarioCuenta) => u.id_usuario === sesion?.id_usuario;
-
+    const esUnoMismo = (u: Cuenta) => u.id_usuario === sesion?.id_usuario;
     // ---- Después de cada acción ----
-    const terminar = (mensaje: string, extra: (string | null | undefined)[] = [], cuenta?: UsuarioCuenta) => {
+    const terminar = (mensaje: string, extra: (string | null | undefined)[] = [], cuenta?: Cuenta) => {
         cerrarModal();
         mostrar("exito", mensaje);
         extra.filter((a): a is string => Boolean(a)).forEach((a) => mostrar("info", a));
@@ -145,29 +160,25 @@ export default function Usuarios() {
         // Si se editó la propia cuenta, el menú y el saludo se actualizan
         if (cuenta && esUnoMismo(cuenta)) refrescarPerfil().catch(() => undefined);
     };
-
     const confirmarDeshabilitar = async (motivo: string) => {
         if (modal?.tipo !== "deshabilitar") return;
         const r = await usuariosService.deshabilitar(modal.cuenta.id_usuario, motivo);
         terminar(r.mensaje);
     };
-
     const confirmarHabilitar = async (motivo: string) => {
         if (modal?.tipo !== "habilitar") return;
         const r = await usuariosService.habilitar(modal.cuenta.id_usuario, motivo);
         terminar(r.mensaje, [r.aviso]);
     };
-
     const confirmarEliminar = async () => {
         if (modal?.tipo !== "eliminar") return;
         const r = await usuariosService.eliminarUsuario(modal.cuenta.id_usuario);
         terminar(r.mensaje);
     };
-
     // ---- Vista ----
     return (
         <div className="crud">
-            <EncabezadoPagina titulo="Usuarios" subtitulo="Cuentas de acceso, permisos y zonas de trabajo">
+            <EncabezadoPagina titulo="Usuarios" subtitulo="Cuentas de acceso y permisos">
                 <button
                     type="button"
                     className="boton-encabezado boton-encabezado--primario"
@@ -177,7 +188,6 @@ export default function Usuarios() {
                     <span>Nuevo usuario</span>
                 </button>
             </EncabezadoPagina>
-
             {/* Resumen */}
             <section className="crud__resumen crud__resumen--cuatro">
                 <div className="mini-kpi">
@@ -194,11 +204,11 @@ export default function Usuarios() {
                         <span>Deshabilitadas</span>
                     </div>
                 </div>
-                <div className={`mini-kpi ${conteo.sinZona > 0 ? "mini-kpi--ambar" : ""}`}>
+                <div className={`mini-kpi ${conteo.sinAccesos > 0 ? "mini-kpi--ambar" : ""}`}>
                     <MapPin size={22} />
                     <div>
-                        <strong>{conteo.sinZona}</strong>
-                        <span>Sin zona de trabajo</span>
+                        <strong>{conteo.sinAccesos}</strong>
+                        <span>Accesos incompletos</span>
                     </div>
                 </div>
                 <div className={`mini-kpi ${conteo.admins <= 1 ? "mini-kpi--ambar" : ""}`}>
@@ -209,14 +219,13 @@ export default function Usuarios() {
                     </div>
                 </div>
             </section>
-
-            {conteo.sinZona > 0 && (
+            {conteo.sinAccesos > 0 && (
                 <div className="alerta alerta--aviso">
-                    {conteo.sinZona} cuenta(s) cuyo rol solo ve sus cámaras no tienen cámaras asignadas y no
-                    ven ningún dato. Usa el botón <MapPin size={14} className="icono-en-linea" /> para asignarles su zona.
+                    {conteo.sinAccesos} cuenta(s) habilitada(s) tienen accesos incompletos: les faltan zonas,
+                    permisos o las cámaras que piden sus permisos. Usa el botón{" "}
+                    <LockKeyhole size={14} className="icono-en-linea" /> para completarlos.
                 </div>
             )}
-
             <section className="panel">
                 {/* Barra de herramientas */}
                 <div className="crud__barra">
@@ -226,24 +235,22 @@ export default function Usuarios() {
                             type="search"
                             value={busqueda}
                             onChange={(e) => setBusqueda(e.target.value)}
-                            placeholder="Buscar por usuario, nombre, rol o zona…"
+                            placeholder="Buscar por usuario, nombre, puesto o zona…"
                         />
                     </label>
-
                     <select
                         className="selector"
                         value={filtroRol}
                         onChange={(e) => setFiltroRol(Number(e.target.value))}
-                        aria-label="Filtrar por rol"
+                        aria-label="Filtrar por puesto"
                     >
-                        <option value={0}>Todos los roles</option>
+                        <option value={0}>Todos los puestos</option>
                         {roles.map((r) => (
                             <option key={r.id_role} value={r.id_role}>
                                 {NOMBRE_ROL[r.id_role] ?? (r as RolCatalogo & { descripcion?: string }).descripcion ?? r.tipo}
                             </option>
                         ))}
                     </select>
-
                     <div className="segmentado" role="tablist">
                         {(
                             [
@@ -264,7 +271,6 @@ export default function Usuarios() {
                             </button>
                         ))}
                     </div>
-
                     <button
                         type="button"
                         className="boton-icono boton-icono--borde"
@@ -276,7 +282,6 @@ export default function Usuarios() {
                         <RefreshCw size={18} className={cargando ? "girando" : ""} />
                     </button>
                 </div>
-
                 {error && (
                     <div className="alerta alerta--error">
                         {error}{" "}
@@ -285,7 +290,6 @@ export default function Usuarios() {
                         </button>
                     </div>
                 )}
-
                 {/* Tabla */}
                 {cargando && cuentas.length === 0 ? (
                     <div className="crud__vacio">
@@ -309,8 +313,8 @@ export default function Usuarios() {
                             <thead>
                                 <tr>
                                     <th>Cuenta</th>
-                                    <th>Rol</th>
-                                    <th>Zona de trabajo</th>
+                                    <th>Puesto</th>
+                                    <th>Accesos</th>
                                     <th>Estado</th>
                                     <th className="acciones">Acciones</th>
                                 </tr>
@@ -320,7 +324,9 @@ export default function Usuarios() {
                                     const activa = Number(u.estado) === 1;
                                     const empleadoDeBaja = Number(u.empleado_estado) === 0;
                                     const yo = esUnoMismo(u);
-                                    const camaras = Number(u.camaras_asignadas);
+                                    const admin = esAdminCuenta(u);
+                                    const a = accesos(u);
+                                    const falta = faltante(u);
                                     return (
                                         <tr key={u.id_usuario} className={activa ? "" : "fila--baja"}>
                                             <td data-etiqueta="Cuenta">
@@ -339,19 +345,21 @@ export default function Usuarios() {
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td data-etiqueta="Rol">
+                                            <td data-etiqueta="Puesto">
                                                 <span className={`chip chip--rol-${u.id_role}`}>
-                                                    {NOMBRE_ROL[u.id_role] ?? (u as UsuarioCuenta & { rol_descripcion?: string }).rol_descripcion ?? u.rol}
+                                                    {NOMBRE_ROL[u.id_role] ?? (u as Cuenta & { rol_descripcion?: string }).rol_descripcion ?? u.rol}
                                                 </span>
                                             </td>
-                                            <td data-etiqueta="Zona de trabajo">
-                                                {u.alcance_total ? (
-                                                    <span className="texto-suave">Todas las cámaras</span>
-                                                ) : camaras > 0 ? (
-                                                    <span>{camaras} cámara(s)</span>
-                                                ) : (
+                                            <td data-etiqueta="Accesos">
+                                                {admin ? (
+                                                    <span className="chip chip--verde">Administrador · todo</span>
+                                                ) : falta ? (
                                                     <span className={`chip ${activa ? "chip--ambar" : "chip--gris"}`}>
-                                                        Sin cámaras
+                                                        {falta}
+                                                    </span>
+                                                ) : (
+                                                    <span>
+                                                        {a.zonas} zona(s) · {a.camaras} cámara(s) · {a.permisos} permiso(s)
                                                     </span>
                                                 )}
                                             </td>
@@ -385,17 +393,6 @@ export default function Usuarios() {
                                                 >
                                                     <LockKeyhole size={18} />
                                                 </button>
-                                                {!u.alcance_total && (
-                                                    <button
-                                                        type="button"
-                                                        className="boton-icono"
-                                                        onClick={() => setModal({ tipo: "zona", cuenta: u })}
-                                                        title="Zona de trabajo"
-                                                        aria-label={`Zona de trabajo de ${u.usuario}`}
-                                                    >
-                                                        <MapPin size={18} />
-                                                    </button>
-                                                )}
                                                 <button
                                                     type="button"
                                                     className="boton-icono"
@@ -450,14 +447,12 @@ export default function Usuarios() {
                         </table>
                     </div>
                 )}
-
                 {!cargando && visibles.length > 0 && (
                     <p className="crud__pie">
                         Mostrando {visibles.length} de {cuentas.length} cuenta(s)
                     </p>
                 )}
             </section>
-
             {/* ---- Modales ---- */}
             {modal?.tipo === "formulario" && (
                 <UsuarioFormulario
@@ -468,19 +463,9 @@ export default function Usuarios() {
                     onCerrar={cerrarModal}
                 />
             )}
-
             {modal?.tipo === "password" && (
                 <ModalPassword cuenta={modal.cuenta} onGuardado={(m) => terminar(m)} onCerrar={cerrarModal} />
             )}
-
-            {modal?.tipo === "zona" && (
-                <ModalZonaTrabajo
-                    cuenta={modal.cuenta}
-                    onGuardado={(mensaje, extra) => terminar(mensaje, extra)}
-                    onCerrar={cerrarModal}
-                />
-            )}
-
             {modal?.tipo === "permisos" && (
                 <ModalPermisos
                     id_usuario={modal.cuenta.id_usuario}
@@ -489,7 +474,6 @@ export default function Usuarios() {
                     onCerrar={cerrarModal}
                 />
             )}
-
             {modal?.tipo === "deshabilitar" && (
                 <ModalMotivo
                     titulo={`Deshabilitar la cuenta ${modal.cuenta.usuario}`}
@@ -511,7 +495,6 @@ export default function Usuarios() {
                     onCerrar={cerrarModal}
                 />
             )}
-
             {modal?.tipo === "habilitar" && (
                 <ModalMotivo
                     titulo={`Habilitar la cuenta ${modal.cuenta.usuario}`}
@@ -530,7 +513,6 @@ export default function Usuarios() {
                     onCerrar={cerrarModal}
                 />
             )}
-
             {modal?.tipo === "eliminar" && (
                 <ModalConfirmar
                     titulo={`Eliminar la cuenta ${modal.cuenta.usuario}`}
@@ -551,7 +533,6 @@ export default function Usuarios() {
                     onCerrar={cerrarModal}
                 />
             )}
-
             <Avisos avisos={avisos} onCerrar={quitar} />
         </div>
     );
