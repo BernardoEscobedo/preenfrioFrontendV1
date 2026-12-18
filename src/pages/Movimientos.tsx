@@ -23,7 +23,6 @@ import ModalMotivo from "../components/ui/ModalMotivo";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
 import { mensajeError } from "../api/axios";
 import * as movimientosService from "../services/movimientos.service";
 import * as tarimasService from "../services/tarimas.service";
@@ -35,7 +34,6 @@ import "../styles/usuarios.css";
 import "../styles/fincas.css";
 import "../styles/movimientos.css";
 import "../styles/bloques.css";
-
 // ============================================================================
 // MOVIMIENTOS · traslados entre cámaras y stock
 // CAJA TEMPORAL abierta: funciona como una cámara más. Es origen (bloques
@@ -46,62 +44,58 @@ import "../styles/bloques.css";
 //                      refresca cada minuto.
 //   Mover bloques      los bloques de los preenfríos. "Mover" lo pasa a
 //                      conservación completo o parcial: mueve el inventario
-//                      y la ubicación de sus tarimas (supervisor+).
+//                      y la ubicación de sus tarimas.
 //   Fruta sin bloque   lotes dentro del preenfrío que no están armados en
-//                      ningún bloque; se mueven sueltos (supervisor+).
+//                      ningún bloque; se mueven sueltos.
 //   Registro           bitácora con filtros. Revertir crea el movimiento
 //                      inverso (los de traslado de bloque no se revierten
 //                      sueltos).
 //
+// PERMISOS POR USUARIO (igual que movimientos.route.js):
+//   movimientos.mover     botones "Mover" (bloques y fruta sin bloque)
+//   movimientos.revertir  columna "Revertir" del registro
+// Antes se decidía con tieneRol(usuario, ROLES.SUPERVISOR): un operativo con
+// "Mover fruta" asignado no veía el botón aunque el backend sí lo dejaba.
+//
 // El inventario lo mueve la BD (trg_sync_ocupacion_movimiento).
 // ============================================================================
-
 type Pestana = "bloques" | "sueltos" | "registro";
-
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 const REFRESCO_MS = 60_000;
-
 const CRITICIDAD: Record<number, string> = { 1: "chip--rojo", 2: "chip--ambar", 3: "chip--azul", 4: "chip--gris" };
-
 const TIPOS: { valor: 1 | 2 | 3 | null; texto: string }[] = [
     { valor: null, texto: "Todos" },
     { valor: 1, texto: "Ingresos" },
     { valor: 2, texto: "A conserva" },
     { valor: 3, texto: "Despachos" }
 ];
-
 const sumarDias = (iso: string, dias: number) => {
     const [a, m, d] = iso.split("-").map(Number);
     const f = new Date(a, m - 1, d + dias);
     return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
 };
-
 interface BloqueEnPreenfrio {
     bloque: BloqueTarimas;
     camara: CamaraStock;
 }
-
 export default function Movimientos() {
-    const { usuario } = useAuth();
+    const { puedeHacer } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-    const puedeMover = tieneRol(usuario, ROLES.SUPERVISOR);
-
+    const puedeMover = puedeHacer("movimientos.mover");
+    const puedeRevertir = puedeHacer("movimientos.revertir");
     const [pestana, setPestana] = useState<Pestana>("bloques");
     const [stock, setStock] = useState<CamaraStock[]>([]);
     const [error, setError] = useState("");
-
     // ---- Bloques ----
     const [bloques, setBloques] = useState<BloqueEnPreenfrio[]>([]);
     const [cargandoBloques, setCargandoBloques] = useState(true);
     const [moviendoBloque, setMoviendoBloque] = useState<BloqueEnPreenfrio | null>(null);
-
     // ---- Fruta sin bloque ----
     const [trasladables, setTrasladables] = useState<Trasladable[]>([]);
     const [preenfrio, setPreenfrio] = useState("");
     const [buscarMover, setBuscarMover] = useState("");
     const [cargandoMover, setCargandoMover] = useState(true);
     const [moviendo, setMoviendo] = useState<Trasladable | null>(null);
-
     // ---- Registro ----
     const [movs, setMovs] = useState<Movimiento[]>([]);
     const [desde, setDesde] = useState(sumarDias(hoyISO(), -6));
@@ -110,7 +104,6 @@ export default function Movimientos() {
     const [buscarReg, setBuscarReg] = useState("");
     const [cargandoReg, setCargandoReg] = useState(false);
     const [revirtiendo, setRevirtiendo] = useState<Movimiento | null>(null);
-
     // ---- Carga ----
     const cargarStock = useCallback(async () => {
         try {
@@ -122,7 +115,6 @@ export default function Movimientos() {
             return [];
         }
     }, []);
-
     const cargarBloques = useCallback(async (camaras: CamaraStock[]) => {
         setCargandoBloques(true);
         try {
@@ -135,7 +127,6 @@ export default function Movimientos() {
             setCargandoBloques(false);
         }
     }, []);
-
     const cargarTrasladables = useCallback(async () => {
         setCargandoMover(true);
         try {
@@ -146,7 +137,6 @@ export default function Movimientos() {
             setCargandoMover(false);
         }
     }, []);
-
     const cargarRegistro = useCallback(async () => {
         setCargandoReg(true);
         try {
@@ -163,31 +153,25 @@ export default function Movimientos() {
             setCargandoReg(false);
         }
     }, [desde, hasta, tipo]);
-
     const recargar = useCallback(async () => {
         setError("");
         const s = await cargarStock();
         await Promise.all([cargarBloques(s), cargarTrasladables()]);
     }, [cargarStock, cargarBloques, cargarTrasladables]);
-
     useEffect(() => {
         recargar();
         const t = setInterval(cargarStock, REFRESCO_MS);
         return () => clearInterval(t);
     }, [recargar, cargarStock]);
-
     useEffect(() => {
         if (pestana === "registro") cargarRegistro();
     }, [pestana, cargarRegistro]);
-
     // ---- Derivados ----
     const preenfrios = stock.filter((c) => [1, 3].includes(Number(c.tipo_camara)));
     // Destinos de un traslado: cualquier cámara operando que no sea el origen
     const destinosDe = (id_origen: number) => stock.filter((c) => c.id_camara !== id_origen && !c.en_mantenimiento);
-
     const sueltos = trasladables.filter((p) => num(p.cajas_en_bloques) === 0);
     const enBloque = trasladables.length - sueltos.length;
-
     const visiblesMover = useMemo(() => {
         const t = normalizar(buscarMover.trim());
         return sueltos.filter((p) => {
@@ -202,7 +186,6 @@ export default function Movimientos() {
             return true;
         });
     }, [sueltos, preenfrio, buscarMover]);
-
     const visiblesReg = useMemo(() => {
         const t = normalizar(buscarReg.trim());
         if (!t) return movs;
@@ -212,7 +195,6 @@ export default function Movimientos() {
             ).includes(t)
         );
     }, [movs, buscarReg]);
-
     const revertidos = useMemo(() => {
         const ids = new Set<number>();
         for (const m of movs) {
@@ -221,9 +203,7 @@ export default function Movimientos() {
         }
         return ids;
     }, [movs]);
-
     const ubicacionDe = (id_camara: number) => preenfrios.find((c) => c.id_camara === id_camara)?.ubicacion ?? null;
-
     // ---- Acciones ----
     const alTrasladar = (r: RespuestaTraslado) => {
         setMoviendo(null);
@@ -231,14 +211,12 @@ export default function Movimientos() {
         r.avisos?.forEach((a) => mostrar("info", a));
         recargar();
     };
-
     const alTrasladarBloque = (r: RespuestaTrasladoBloque) => {
         setMoviendoBloque(null);
         mostrar("exito", r.mensaje);
         r.avisos?.forEach((a) => mostrar("info", a));
         recargar();
     };
-
     const confirmarReversa = async (motivo: string) => {
         if (!revirtiendo) return;
         const r = await movimientosService.revertir(revirtiendo.id_movimiento, motivo);
@@ -248,9 +226,7 @@ export default function Movimientos() {
         recargar();
         cargarRegistro();
     };
-
     const cargando = cargandoBloques || cargandoMover || cargandoReg;
-
     // ---- Vista ----
     return (
         <div className="crud">
@@ -268,9 +244,7 @@ export default function Movimientos() {
                     <RefreshCw size={18} className={cargando ? "girando" : ""} />
                 </button>
             </EncabezadoPagina>
-
             {error && <div className="alerta alerta--error">{error}</div>}
-
             {/* ---- Stock ---- */}
             <section className="mov__stock">
                 {stock.map((c) => {
@@ -305,7 +279,6 @@ export default function Movimientos() {
                     );
                 })}
             </section>
-
             <div className="segmentado mov__pestanas" role="tablist">
                 <button type="button" role="tab" aria-selected={pestana === "bloques"} className={pestana === "bloques" ? "activo" : ""} onClick={() => setPestana("bloques")}>
                     <Layers size={16} /> Mover bloques {bloques.length > 0 && <span>{bloques.length}</span>}
@@ -317,7 +290,6 @@ export default function Movimientos() {
                     <History size={16} /> Registro
                 </button>
             </div>
-
             {/* ================= MOVER BLOQUES ================= */}
             {pestana === "bloques" && (
                 <section className="panel">
@@ -414,7 +386,6 @@ export default function Movimientos() {
                     )}
                 </section>
             )}
-
             {/* ================= FRUTA SIN BLOQUE ================= */}
             {pestana === "sueltos" && (
                 <section className="panel">
@@ -439,13 +410,11 @@ export default function Movimientos() {
                             </select>
                         )}
                     </div>
-
                     {enBloque > 0 && (
                         <p className="pieza__vacio">
                             {enBloque} montón(es) de fruta están armados en bloques: se mueven en <strong>Mover bloques</strong>.
                         </p>
                     )}
-
                     {(buscarMover || preenfrio) && (
                         <div className="filtros-activos">
                             {preenfrio && <span className="chip chip--azul">{preenfrios.find((c) => String(c.id_camara) === preenfrio)?.nombre_camara}</span>}
@@ -462,7 +431,6 @@ export default function Movimientos() {
                             </button>
                         </div>
                     )}
-
                     {cargandoMover && trasladables.length === 0 ? (
                         <div className="crud__vacio">
                             <div className="spinner" />
@@ -552,7 +520,6 @@ export default function Movimientos() {
                     )}
                 </section>
             )}
-
             {/* ================= REGISTRO ================= */}
             {pestana === "registro" && (
                 <section className="panel">
@@ -589,7 +556,6 @@ export default function Movimientos() {
                             ))}
                         </div>
                     </div>
-
                     {cargandoReg && movs.length === 0 ? (
                         <div className="crud__vacio">
                             <div className="spinner" />
@@ -612,7 +578,7 @@ export default function Movimientos() {
                                         <th>Cantidad</th>
                                         <th>Temp.</th>
                                         <th>Registró</th>
-                                        {puedeMover && <th className="acciones">Revertir</th>}
+                                        {puedeRevertir && <th className="acciones">Revertir</th>}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -672,7 +638,7 @@ export default function Movimientos() {
                                                 <td data-etiqueta="Registró">
                                                     {[m.nombre_empleado, m.apellidos_empleado].filter(Boolean).join(" ") || "—"}
                                                 </td>
-                                                {puedeMover && (
+                                                {puedeRevertir && (
                                                     <td className="acciones">
                                                         {Number(m.tipo_movimiento) === 2 && !esReversa && !esBloque && !yaRevertido && (
                                                             <button
@@ -694,7 +660,6 @@ export default function Movimientos() {
                             </table>
                         </div>
                     )}
-
                     {!cargandoReg && visiblesReg.length > 0 && (
                         <p className="crud__pie">
                             {visiblesReg.length} movimiento(s) · {visiblesReg.reduce((s, m) => s + num(m.cantidad_tarimas), 0)} tarimas
@@ -702,7 +667,6 @@ export default function Movimientos() {
                     )}
                 </section>
             )}
-
             {moviendoBloque && (
                 <ModalTrasladarBloque
                     bloque={moviendoBloque.bloque}
@@ -713,7 +677,6 @@ export default function Movimientos() {
                     onCerrar={() => setMoviendoBloque(null)}
                 />
             )}
-
             {moviendo && (
                 <ModalTrasladar
                     proceso={moviendo}
@@ -723,7 +686,6 @@ export default function Movimientos() {
                     onCerrar={() => setMoviendo(null)}
                 />
             )}
-
             {revirtiendo && (
                 <ModalMotivo
                     tono="peligro"
@@ -745,7 +707,6 @@ export default function Movimientos() {
                     onCerrar={() => setRevirtiendo(null)}
                 />
             )}
-
             <Avisos avisos={avisos} onCerrar={quitar} />
         </div>
     );
