@@ -21,7 +21,6 @@ import ModalPrioridad from "../components/cola/ModalPrioridad";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
 import api, { mensajeError } from "../api/axios";
 import * as ocupacionesService from "../services/ocupaciones.service";
 import { fechaCorta } from "../utils/formato";
@@ -68,9 +67,9 @@ const masCriticasAntes = (cola: FilaCola[], fila: FilaCola) =>
     cola.filter((c) => num(c.posicion) < num(fila.posicion) && c.nivel_criticidad < fila.nivel_criticidad);
 
 export default function ColaCamara() {
-    const { usuario } = useAuth();
+    const { puedeHacer } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-    const puedePriorizar = tieneRol(usuario, ROLES.SUPERVISOR);
+    const puedePriorizar = puedeHacer("cola.priorizar");
 
     const [pestana, setPestana] = useState<Pestana>("cola");
     const [camaras, setCamaras] = useState<CamaraTablero[]>([]);

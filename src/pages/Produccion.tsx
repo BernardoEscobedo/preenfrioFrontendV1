@@ -6,8 +6,6 @@ import AsignarPreenfrio from "../components/produccion/AsignarPreenfrio";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
-import { puedeImportarProduccion } from "../config/accesoRoles";
 import { mensajeError } from "../api/axios";
 import * as produccionService from "../services/produccion.service";
 import { semanaActual } from "../utils/excelProduccion";
@@ -36,10 +34,11 @@ type Pestana = "plan" | "importar" | "asignar";
 const CHIP_ESTADO: Record<number, string> = { 0: "chip--rojo", 1: "chip--gris", 2: "chip--ambar", 3: "chip--verde" };
 
 export default function Produccion() {
-    const { usuario } = useAuth();
+    const { puedeHacer } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-    const esCoordinador = tieneRol(usuario, ROLES.COORDINADOR);
-    const puedeImportar = esCoordinador && puedeImportarProduccion(usuario?.id_role);
+    // Permisos por usuario (antes: rol coordinador y lista de roles de transporte)
+    const esCoordinador = puedeHacer("produccion.asignar_camara");
+    const puedeImportar = puedeHacer("produccion.importar");
 
     const [pestana, setPestana] = useState<Pestana>("plan");
     const [semana, setSemana] = useState<number | null>(semanaActual());

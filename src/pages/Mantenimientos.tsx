@@ -26,7 +26,6 @@ import ModalConfirmar from "../components/ui/ModalConfirmar";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
 import { mensajeError } from "../api/axios";
 import * as mantenimientosService from "../services/mantenimientos.service";
 import * as temporalesService from "../services/temporales.service";
@@ -88,10 +87,11 @@ const sumarDias = (iso: string, dias: number) => {
 const persona = (n: string | null, a: string | null, u: string | null) => [n, a].filter(Boolean).join(" ") || u || "—";
 
 export default function Mantenimientos() {
-    const { usuario, puedeHacer } = useAuth();
+    const { puedeHacer } = useAuth();
     const puedeContratar = puedeHacer("mantenimientos.contratar_caja");
     const { avisos, mostrar, quitar } = useAvisos();
-    const esCoordinador = tieneRol(usuario, ROLES.COORDINADOR);
+    // Cancelar un preventivo = permiso "Cerrar y cancelar" (antes: rol coordinador)
+    const esCoordinador = puedeHacer("mantenimientos.cerrar");
 
     const [pestana, setPestana] = useState<Pestana>("camaras");
     const [tablero, setTablero] = useState<TableroMantenimientos | null>(null);

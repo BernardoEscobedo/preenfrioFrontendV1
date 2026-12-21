@@ -7,7 +7,6 @@ import ChipInocuidad from "../components/despachos/ChipInocuidad";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
 import { mensajeError } from "../api/axios";
 import * as despachosService from "../services/despachos.service";
 import { fechaCorta, normalizar } from "../utils/formato";
@@ -53,7 +52,7 @@ const coincideInocuidad = (d: Despacho, f: FiltroInocuidad) => {
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
 export default function Despachos() {
-    const { usuario } = useAuth();
+    const { puedeHacer } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
 
     const [despachos, setDespachos] = useState<DespachoFila[]>([]);
@@ -68,7 +67,7 @@ export default function Despachos() {
     const [creando, setCreando] = useState(false);
 
     // Despacha quien está en el andén
-    const puedeCrear = tieneRol(usuario, ROLES.OPERATIVO);
+    const puedeCrear = puedeHacer("despachos.despachar");
 
     const cargar = useCallback(async () => {
         setCargando(true);

@@ -21,7 +21,6 @@ import ModalMotivo from "../components/ui/ModalMotivo";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
 import { mensajeError } from "../api/axios";
 import * as recepcionesService from "../services/recepciones.service";
 import { fechaCorta, fechaHora, normalizar } from "../utils/formato";
@@ -83,9 +82,11 @@ const opciones = (lista: LineaEsperada[], clave: (l: LineaEsperada) => string, t
 };
 
 export default function Recepciones() {
-    const { usuario } = useAuth();
+    const { puedeHacer } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-    const esCoordinador = tieneRol(usuario, ROLES.COORDINADOR);
+    // Permisos por usuario (antes: rol coordinador)
+    const esCoordinador = puedeHacer("recepciones.atender_alertas");
+    const puedeReabrir = puedeHacer("recepciones.reabrir");
 
     const [pestana, setPestana] = useState<Pestana>("recibir");
     const [lineas, setLineas] = useState<LineaEsperada[]>([]);
@@ -172,7 +173,7 @@ export default function Recepciones() {
     }, [visibles]);
 
     const hayFiltros = Boolean(buscar || camara || finca || cliente);
-    const mostrarReabrir = esCoordinador && verConfirmadas;
+    const mostrarReabrir = puedeReabrir && verConfirmadas;
 
     const quitarFiltros = () => {
         setBuscar("");

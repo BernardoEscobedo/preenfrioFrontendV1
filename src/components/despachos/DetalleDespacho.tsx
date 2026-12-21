@@ -25,7 +25,6 @@ import ModalInocuidad from "./ModalInocuidad";
 import ModalAgregarFruta from "./ModalAgregarFruta";
 import { estadoInocuidad } from "./ChipInocuidad";
 import { useAuth } from "../../context/AuthContext";
-import { ROLES, tieneRol } from "../../config/permissions";
 import { mensajeError } from "../../api/axios";
 import * as despachosService from "../../services/despachos.service";
 import { fechaCorta, fechaHora, horaCorta } from "../../utils/formato";
@@ -80,7 +79,7 @@ interface Props {
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
 export default function DetalleDespacho({ idDespacho, onVolver, onCambio, mostrar }: Props) {
-    const { usuario } = useAuth();
+    const { usuario, puedeHacer } = useAuth();
 
     const [despacho, setDespacho] = useState<DespachoCompleto | null>(null);
     const [cargando, setCargando] = useState(true);
@@ -147,11 +146,13 @@ export default function DetalleDespacho({ idDespacho, onVolver, onCambio, mostra
     const lineas = num(despacho.lineas);
     const inspeccion = estadoInocuidad(despacho.inocuidad);
 
-    const puedeCargar = tieneRol(usuario, ROLES.OPERATIVO) && esBorrador;
-    const puedeInspeccionar = tieneRol(usuario, ROLES.SUPERVISOR) && esBorrador;
-    const puedeCerrar = tieneRol(usuario, ROLES.SUPERVISOR) && esBorrador;
-    const puedeEditar = tieneRol(usuario, ROLES.COORDINADOR);
-    const esAdmin = tieneRol(usuario, ROLES.ADMIN);
+    const puedeCargar = puedeHacer("despachos.despachar") && esBorrador;
+    const puedeInspeccionar = puedeHacer("despachos.despachar") && esBorrador;
+    const puedeCerrar = puedeHacer("despachos.despachar") && esBorrador;
+    const puedeEditar = puedeHacer("despachos.corregir");
+    const puedeReabrir = puedeHacer("despachos.reabrir");
+    // Eliminar un borrador sigue siendo solo del administrador (lo valida el backend)
+    const esAdmin = (usuario as { es_admin?: boolean } | null)?.es_admin === true;
 
     const motivoNoCierre =
         lineas === 0
@@ -506,7 +507,7 @@ export default function DetalleDespacho({ idDespacho, onVolver, onCambio, mostra
                         <BotonPackingList idDespacho={despacho.id_despacho} onError={(m) => mostrar("error", m)} />
                     </section>
 
-                    {(puedeCerrar || esAdmin) && (
+                    {(puedeCerrar || puedeReabrir || esAdmin) && (
                         <section className="panel acciones-doc">
                             
                             {puedeCerrar && (
@@ -522,7 +523,7 @@ export default function DetalleDespacho({ idDespacho, onVolver, onCambio, mostra
                                     {motivoNoCierre && <p className="acciones-doc__motivo">{motivoNoCierre}</p>}
                                 </>
                             )}
-                            {esAdmin && !esBorrador && (
+                            {puedeReabrir && !esBorrador && (
                                 <button
                                     type="button"
                                     className="boton boton--claro"

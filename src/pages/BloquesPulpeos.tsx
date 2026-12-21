@@ -6,7 +6,6 @@ import ModalTarima from "../components/bloques/ModalTarima";
 import Avisos from "../components/ui/Avisos";
 import { useAvisos } from "../hooks/useAvisos";
 import { useAuth } from "../context/AuthContext";
-import { ROLES, tieneRol } from "../config/permissions";
 import { mensajeError } from "../api/axios";
 import * as tarimasService from "../services/tarimas.service";
 import { fechaHora } from "../utils/formato";
@@ -44,9 +43,10 @@ const REFRESCO_MS = 60_000;
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
 export default function BloquesPulpeos() {
-    const { usuario } = useAuth();
+    const { puedeHacer } = useAuth();
     const { avisos, mostrar, quitar } = useAvisos();
-    const esSupervisor = tieneRol(usuario, ROLES.SUPERVISOR);
+    // Retirar tarima del bloque = desarmar (antes: rol supervisor)
+    const esSupervisor = puedeHacer("pulpeos.armar_bloque");
 
     const [camaras, setCamaras] = useState<CamaraBloques[]>([]);
     const [idCamara, setIdCamara] = useState<number | null>(null);
