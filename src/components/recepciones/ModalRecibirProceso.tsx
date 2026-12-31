@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { AlertTriangle, CheckCircle2, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
+import { AlertTriangle, Camera, CheckCircle2, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
 import Modal from "../ui/Modal";
+import SelectorFotos from "../ui/SelectorFotos";
 import { mensajeError } from "../../api/axios";
 import * as temporalesService from "../../services/temporales.service";
 import * as recepcionesService from "../../services/recepciones.service";
 import { fechaCorta, hoyISO, normalizar } from "../../utils/formato";
-import type { CatalogosNoPlaneada, LineaEsperada, RespuestaLote, TipoCierre } from "../../types/recepcion";
+import { subirASharePoint } from "../../utils/subirFoto";
+import type { CatalogosNoPlaneada, EvidenciaRef, GrupoEvidencia, LineaEsperada, RespuestaLote, TipoCierre } from "../../types/recepcion";
 import type { OpcionRecepcion } from "../../types/temporal";
 
 // ============================================================================
@@ -34,6 +36,17 @@ import type { OpcionRecepcion } from "../../types/temporal";
 //   Si solo llegó lo no planeado, deja lo planeado en "Parcial" y vacío.
 //   La sección solo aparece si el backend deja leer sus catálogos.
 // ============================================================================
+
+// ============================================================================
+// EVIDENCIA (v3)
+//   4 fotos OBLIGATORIAS en Completa, Parcial y No llegó (preenfrío o caja
+//   temporal). Si se agrega lo no planeado: 4 fotos MÁS. Cámara o galería.
+//   Las fotos se suben al dar "Registrar" y viajan con la recepción; el
+//   backend las verifica y las guarda en la misma transacción. Si algo
+//   falla, al reintentar no se vuelven a subir las que ya subieron.
+// ============================================================================
+
+const FOTOS_EVIDENCIA = 4;
 
 const num = (v: number | string | null | undefined) => Number(v ?? 0);
 
@@ -273,6 +286,14 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
     // Lo planeado ya se guardó y falló lo no planeado: al reintentar no se duplica
     const [planeadoGuardado, setPlaneadoGuardado] = useState<RespuestaLote | null>(null);
 
+    // ---- Evidencia ----
+    const [idLote] = useState(() => crypto.randomUUID());
+    const [fotosPlan, setFotosPlan] = useState<File[]>([]);
+    const [fotosNP, setFotosNP] = useState<File[]>([]);
+    const [progreso, setProgreso] = useState("");
+    // Fotos ya subidas (si falla el registro, al reintentar no se suben otra vez)
+    const subidas = useRef(new Map<File, EvidenciaRef>());
+
     useEffect(() => {
         let vivo = true;
         recepcionesService
@@ -381,6 +402,10 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
         setError("");
     };
 
+    // Solo llegó lo no planeado: la línea planeada no se toca (ni sus fotos)
+    const soloNoPlaneado = extras.length > 0 && cierre === "parcial" && nCajas === 0 && nTarimas === 0;
+    const llevaPlaneado = !planeadoGuardado && !soloNoPlaneado;
+
     const validar = (): string | null => {
         if (!fecha) return "Indica la fecha de recepción";
         if (fecha > hoyISO()) return "La fecha de recepción no puede ser futura";
@@ -414,7 +439,38 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
         }
         if (extras.length > 0 && motivoNP.trim().length < 5)
             return "Explica por qué llegó fruta no planeada (al menos 5 caracteres)";
+        if (llevaPlaneado && fotosPlan.length !== FOTOS_EVIDENCIA)
+            return `Toma las ${FOTOS_EVIDENCIA} fotos de evidencia de la recepción (llevas ${fotosPlan.length})`;
+        if (extras.length > 0 && fotosNP.length !== FOTOS_EVIDENCIA)
+            return `Lo no planeado lleva ${FOTOS_EVIDENCIA} fotos más (llevas ${fotosNP.length})`;
         return null;
+    };
+
+    const errorTexto = (e: unknown) => (e instanceof Error && !("response" in e) ? e.message : mensajeError(e));
+
+    /** Sube las fotos (las que falten) y devuelve sus comprobantes */
+    const subirFotos = async (fotos: File[], grupo: GrupoEvidencia): Promise<EvidenciaRef[]> => {
+        const refs: EvidenciaRef[] = [];
+        for (const [i, f] of fotos.entries()) {
+            const ya = subidas.current.get(f);
+            if (ya) {
+                refs.push(ya);
+                continue;
+            }
+            setProgreso(`Subiendo foto ${i + 1} de ${fotos.length}${grupo === 2 ? " (no planeado)" : ""}…`);
+            const s = await recepcionesService.sesionEvidencia({
+                id_lote: idLote,
+                grupo,
+                mime_type: f.type || "image/jpeg",
+                tamano_bytes: f.size,
+                nombre_original: f.name || null
+            });
+            const item_id = await subirASharePoint(s.upload_url, f);
+            const ref = { token_carga: s.token_carga, item_id };
+            subidas.current.set(f, ref);
+            refs.push(ref);
+        }
+        return refs;
     };
 
     const guardar = async () => {
@@ -428,13 +484,15 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
         const idDestino = destino && Number(destino) !== Number(linea.id_camara) ? Number(destino) : null;
         const temp = temperatura.trim() === "" ? null : Number(temperatura);
         // Solo llegó lo no planeado: la línea planeada no se toca
-        const omitirPlaneado =
-            Boolean(planeadoGuardado) || (extras.length > 0 && cierre === "parcial" && nCajas === 0 && nTarimas === 0);
+        const omitirPlaneado = !llevaPlaneado;
 
         let r: RespuestaLote | null = planeadoGuardado;
         try {
             if (!omitirPlaneado) {
+                const evidencias = await subirFotos(fotosPlan, 1);
+                setProgreso("Registrando recepción…");
                 r = await temporalesService.recibirEn({
+                evidencias,
                 fecha_recepcion: fecha,
                 hora_recepcion: hora,
                 id_camara: idDestino,
@@ -452,8 +510,9 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
                 });
             }
         } catch (e) {
-            setError(mensajeError(e));
+            setError(errorTexto(e));
             setEnviando(false);
+            setProgreso("");
             return;
         }
 
@@ -463,7 +522,10 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
         }
 
         try {
+            const evidenciasNP = await subirFotos(fotosNP, 2);
+            setProgreso("Registrando lo no planeado…");
             const np = await recepcionesService.recibirNoPlaneado({
+                evidencias: evidenciasNP,
                 id_produccion_origen: linea.id_produccion,
                 fecha_recepcion: fecha,
                 hora_recepcion: hora,
@@ -487,11 +549,12 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
         } catch (e) {
             if (r) {
                 setPlaneadoGuardado(r);
-                setError(`Lo planeado SÍ se guardó. Lo no planeado no: ${mensajeError(e)}. Corrige y vuelve a registrar (no se duplica lo planeado).`);
+                setError(`Lo planeado SÍ se guardó. Lo no planeado no: ${errorTexto(e)}. Corrige y vuelve a registrar (no se duplica lo planeado).`);
             } else {
-                setError(mensajeError(e));
+                setError(errorTexto(e));
             }
             setEnviando(false);
+            setProgreso("");
         }
     };
 
@@ -509,7 +572,13 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
                         Cancelar
                     </button>
                     <button type="button" className="boton boton--primario" onClick={guardar} disabled={enviando}>
-                        {enviando ? <span className="spinner spinner--chico" /> : "Registrar recepción"}
+                        {enviando ? (
+                            <>
+                                <span className="spinner spinner--chico" /> {progreso}
+                            </>
+                        ) : (
+                            "Registrar recepción"
+                        )}
                     </button>
                 </>
             }
@@ -680,6 +749,25 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
                 </p>
             )}
 
+            {/* ---- Evidencia de recepción (obligatoria) ---- */}
+            {llevaPlaneado && (
+                <section style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--color-borde, #e3e8e6)" }}>
+                    <strong>
+                        <Camera size={16} className="icono-en-linea" /> Evidencia de recepción *
+                    </strong>
+                    <small className="campo__ayuda" style={{ display: "block", marginBottom: 6 }}>
+                        {FOTOS_EVIDENCIA} fotos obligatorias{cierre === "no_llego" ? ", también cuando no llegó" : ""}. Cámara o galería.
+                    </small>
+                    <SelectorFotos
+                        fotos={fotosPlan}
+                        max={FOTOS_EVIDENCIA}
+                        etiqueta="Fotos de la recepción"
+                        deshabilitado={enviando}
+                        onCambio={setFotosPlan}
+                    />
+                </section>
+            )}
+
             {/* ---- Recibido no planeado (supervisor+) ---- */}
             {catNP && (
                 <section
@@ -840,6 +928,21 @@ export default function ModalRecibirProceso({ linea, onGuardado, onCerrar }: Pro
                                     disabled={enviando}
                                 />
                             </label>
+                            <div style={{ marginTop: 10 }}>
+                                <strong>
+                                    <Camera size={16} className="icono-en-linea" /> Evidencia de lo no planeado *
+                                </strong>
+                                <small className="campo__ayuda" style={{ display: "block", marginBottom: 6 }}>
+                                    {FOTOS_EVIDENCIA} fotos más, aparte de las de la recepción.
+                                </small>
+                                <SelectorFotos
+                                    fotos={fotosNP}
+                                    max={FOTOS_EVIDENCIA}
+                                    etiqueta="Fotos de lo no planeado"
+                                    deshabilitado={enviando}
+                                    onCambio={setFotosNP}
+                                />
+                            </div>
                         </>
                     )}
                 </section>

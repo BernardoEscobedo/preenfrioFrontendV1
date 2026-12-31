@@ -53,6 +53,32 @@ export interface LineaEsperada {
     id_produccion_origen?: number | null;
 }
 
+// ---- Evidencia de recepción (v3) ----
+
+/** Foto ya subida: se manda al recibir */
+export interface EvidenciaRef {
+    token_carga: string;
+    item_id: string;
+}
+
+/** 1 lo planeado · 2 lo no planeado */
+export type GrupoEvidencia = 1 | 2;
+
+export interface SolicitudEvidenciaRecepcion {
+    id_lote: string;
+    grupo: GrupoEvidencia;
+    mime_type: string;
+    tamano_bytes: number;
+    nombre_original: string | null;
+}
+
+export interface SesionEvidenciaRecepcion {
+    upload_url: string;
+    token_carga: string;
+    nombre_archivo: string;
+    expira?: string;
+}
+
 /** Lo que se captura por línea al recibir un camión */
 export interface CapturaLinea {
     id_produccion: number;
@@ -68,6 +94,8 @@ export interface RecepcionLotePayload {
     temperatura: number | null;
     observaciones: string | null;
     lineas: CapturaLinea[];
+    /** 4 fotos obligatorias (el backend rechaza sin ellas) */
+    evidencias?: EvidenciaRef[];
 }
 
 export interface ResultadoLinea {
@@ -123,6 +151,8 @@ export interface RecepcionNoPlaneadaPayload {
     temperatura: number | null;
     motivo: string;
     lineas: LineaNoPlaneada[];
+    /** 4 fotos MÁS de lo no planeado */
+    evidencias?: EvidenciaRef[];
 }
 
 export interface RespuestaNoPlaneada {

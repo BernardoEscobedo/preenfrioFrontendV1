@@ -7,20 +7,23 @@ import type {
     RecepcionNoPlaneadaPayload,
     RespuestaLote,
     RespuestaNoPlaneada,
-    ResumenAlertas
+    ResumenAlertas,
+    SesionEvidenciaRecepcion,
+    SolicitudEvidenciaRecepcion
 } from "../types/recepcion";
 
 // ============================================================================
 // RECEPCIONES · endpoints
 // ============================================================================
-//   GET   /recepciones/esperadas                  ?todas=1 ?semana ?id_camara
-//   POST  /recepciones/lote                       recibir un camión (operativo+)
-//   GET   /recepciones/no-planeada/catalogos/:id  SKUs con lote sugerido y CEDIS (supervisor+)
-//   POST  /recepciones/no-planeada                otra calidad o más cajas (supervisor+)
-//   GET   /recepciones/alertas                    ?estado=1|2 (coordinador+)
-//   GET   /recepciones/alertas/resumen            contador (coordinador+)
-//   PATCH /recepciones/alertas/:id/atender        { comentario }
-//   PATCH /recepciones/cierres/:id/reabrir        { motivo }
+// GET    /recepciones/esperadas               ?todas=1 ?semana ?id_camara
+// POST   /recepciones/lote                    recibir un camión (con 4 fotos)
+// POST   /recepciones/evidencias/sesion       una sesión de carga por foto
+// GET    /recepciones/no-planeada/catalogos/:id  SKUs con lote sugerido y CEDIS
+// POST   /recepciones/no-planeada             otra calidad o más cajas (4 fotos más)
+// GET    /recepciones/alertas                 ?estado=1|2
+// GET    /recepciones/alertas/resumen         contador
+// PATCH  /recepciones/alertas/:id/atender     { comentario }
+// PATCH  /recepciones/cierres/:id/reabrir     { motivo }
 // ============================================================================
 
 export const getEsperadas = async (filtros: { todas?: boolean; semana?: number | null } = {}) => {
@@ -33,6 +36,12 @@ export const getEsperadas = async (filtros: { todas?: boolean; semana?: number |
 
 export const recibirLote = async (payload: RecepcionLotePayload) => {
     const { data } = await api.post<RespuestaLote>("/recepciones/lote", payload);
+    return data;
+};
+
+/** Sesión de carga de UNA foto de evidencia de recepción */
+export const sesionEvidencia = async (solicitud: SolicitudEvidenciaRecepcion) => {
+    const { data } = await api.post<SesionEvidenciaRecepcion>("/recepciones/evidencias/sesion", solicitud);
     return data;
 };
 
